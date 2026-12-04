@@ -52,9 +52,20 @@ Only the **ESP32-C5** can use 5 GHz Wi-Fi. All the others need 2.4 GHz.
 3. Wait until PlatformIO says it has finished installing (bottom-right corner;
    this can take a few minutes), then **restart VS Code** when asked. An ant/alien
    head icon appears in the left bar.
-4. Plug the ESP32 into the computer with the USB cable. A light on the board
+4. **Windows only: allow long file paths** (the ESP32-C5 tools contain very
+   deeply nested files, and without this the first build stops with a
+   `FileNotFoundError` while "Unpacking").
+   1. Click **Start**, type **PowerShell**, right-click **Windows PowerShell** and
+      choose **Run as administrator**. Click **Yes**.
+   2. Paste this line and press **Enter**:
+      ```powershell
+      New-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem" -Name "LongPathsEnabled" -Value 1 -PropertyType DWORD -Force
+      ```
+      It should print `LongPathsEnabled : 1`.
+   3. **Restart the computer.**
+5. Plug the ESP32 into the computer with the USB cable. A light on the board
    should come on.
-5. Check that the computer sees the board:
+6. Check that the computer sees the board:
    - **Windows**: open **Device Manager → Ports (COM & LPT)**. You should see
      something like *Silicon Labs CP210x (COM3)*, *USB-SERIAL CH340 (COM4)* or
      *USB Serial Device (COM5)*.
@@ -181,6 +192,7 @@ all month uses about 45,000, so a bridge and a phone stay well inside it.
    | `Failed to connect to ESP32` / `Timed out waiting for packet header` / `Wrong boot mode` | Hold the **BOOT** button on the board, click Upload again, and let go when you see `Writing at 0x…`. Still failing: hold **BOOT**, press and release **RST**, let go of **BOOT**, then Upload. |
    | `This chip is ESP32-… not ESP32-C5` (or similar) | You picked the wrong environment in step 2. Pick the one for your chip. |
    | `Could not open port` / `No serial port found` | Close any open Serial Monitor. Check the cable and driver (Part 2). |
+   | `FileNotFoundError: [Errno 2] No such file or directory` while "Unpacking" (Windows) | Windows' path-length limit. Do Part 2, step 4 (allow long file paths), restart the computer, then click Upload again. |
    | `Missing firmware/include/bridge_config.h` | The file in Part 5 isn't named exactly `bridge_config.h` or isn't in the `include` folder |
 
 5. Click the **plug icon (Serial Monitor)** in the bottom bar, then press the
