@@ -184,6 +184,7 @@ String infoJson() {
   wifi["ssid"] = WiFi.SSID();
   wifi["rssi"] = WiFi.RSSI();
   wifi["ip"] = WiFi.localIP().toString();
+  if (WiFi.status() == WL_CONNECTED) wifi["band"] = WiFi.channel() > 14 ? "5 GHz" : "2.4 GHz";
   doc["mqtt"] = mqttLink.connected();
   doc["mqtt_enabled"] = (bool)MQTT_ENABLED;
   doc["base_topic"] = MQTT_BASE_TOPIC;

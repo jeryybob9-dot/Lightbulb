@@ -10,13 +10,15 @@ charger for good.
 
 ## Part 0: What you need
 
-- [ ] An ESP32 board (see Part 1 to check which kind)
+- [ ] An ESP32 board (see Part 1 to check which kind). An **ESP32-C5** is the
+      best choice: it works with any Wi-Fi, 2.4 GHz or 5 GHz.
 - [ ] A USB **data** cable that fits the board. Charge-only cables are a common
       reason the computer can't see the board; if in doubt, use the cable from a phone.
 - [ ] A computer (Windows, Mac or Linux)
 - [ ] A USB phone charger (5 V, 1 A or more) to power the ESP32 permanently
-- [ ] Your Wi-Fi name and password. It must be 2.4 GHz; a router that broadcasts
-      2.4 and 5 GHz under one name is fine.
+- [ ] Your Wi-Fi name and password. With an ESP32-C5 you don't change anything
+      on the router. Other ESP32s need the network to have 2.4 GHz (see
+      *"My Wi-Fi is 5 GHz only"* at the end).
 - [ ] The Lepro B1 in a lamp or ceiling socket, and your phone
 
 ---
@@ -27,15 +29,18 @@ Look at the metal can on the board and at its USB port(s):
 
 | Your board | Build to use ("environment") |
 |---|---|
+| Says **ESP32-C5** (e.g. **ESP32-C5-DevKitC-1**) and has **two** USB ports | `esp32c5`, plugged into the port labelled **UART** |
+| Says **ESP32-C5** and has **one** USB port, or you're using the port labelled **USB** | `esp32c5-usb` |
 | Says **ESP32-WROOM-32** / **ESP32-WROVER**, or is sold as "ESP32 DevKit V1", "NodeMCU-32S", "DOIT ESP32" | `esp32dev` |
 | Says **ESP32-S3** and has **two** USB ports | `esp32s3`, plugged into the port labelled **UART** or **COM** |
 | Says **ESP32-S3** and has **one** USB port | `esp32s3-usb` |
 | Says **ESP32-C3** and has a small USB chip (CP2102 / CH340) next to the port | `esp32c3` |
 | **ESP32-C3 "SuperMini"** or any tiny C3 board without a USB chip | `esp32c3-usb` |
 | Says **ESP32-S2** | ❌ won't work (no Bluetooth). Use another board. |
-| Says **ESP32-C5** | ⚠️ Not supported by this firmware yet. Its newer chip needs a newer build toolchain. |
 
-**If unsure, use `esp32dev`.** It is the most common board.
+Only the **ESP32-C5** can use 5 GHz Wi-Fi. All the others need 2.4 GHz.
+
+**If unsure which non-C5 board you have, use `esp32dev`.** It is the most common one.
 
 ---
 
@@ -55,8 +60,11 @@ Look at the metal can on the board and at its USB port(s):
      *USB Serial Device (COM5)*.
      - It shows as an unknown device: install the driver for the small chip next
        to the USB port. That is the **CP210x** driver from silabs.com, or the
-       **CH340** driver from wch-ic.com. Unplug and replug afterwards.
-     - Nothing appears at all: try a different USB cable.
+       **CH340 / CH343** driver from wch-ic.com. Unplug and replug afterwards.
+     - Nothing appears at all: try a different USB cable, or the board's other
+       USB port.
+     - An ESP32-C5 on its **USB** port shows as *USB Serial Device* or *USB JTAG/serial
+       debug unit* and needs no driver.
    - **Mac / Linux**: usually works without drivers. If the upload in Part 6
      can't find a port, install the CH340 or CP210x driver.
 
@@ -66,7 +74,9 @@ Look at the metal can on the board and at its USB port(s):
 
 1. Open <https://github.com/jeryybob9-dot/Lightbulb>.
 2. Click the green **Code** button, then **Download ZIP**.
-3. Unzip it somewhere easy to find, e.g. `Documents`. The folder may be called
+3. Unzip it somewhere easy to find. On Windows, a short path such as
+   `C:\Lightbulb` is best, because the ESP32 build tools dislike very long
+   folder paths. The unzipped folder may be called
    `Lightbulb-claude-affectionate-euler-l5nr93`; that's fine.
 
 Inside it you'll find a folder named **`firmware`**. You'll open that in Part 5.
@@ -103,7 +113,10 @@ Ports for later: the ESP32 uses **8883**, the phone uses **8884**.
    inside the unzipped project. Pick the folder that contains `platformio.ini`,
    not the top folder. If VS Code asks whether you trust the authors, click **Yes**.
 2. PlatformIO now sets the project up. The first time, it downloads the ESP32
-   tools (a few hundred MB). Let it finish; the progress shows in the bottom bar.
+   tools: about 1 GB to download, and they need about **8 GB of free disk
+   space** once unpacked. This can take 10–30 minutes. Let it finish; the
+   progress shows in the bottom bar. If you downloaded an older copy of this project
+   before, use this new download instead.
 3. In the file list on the left, open the **`include`** folder. Right-click
    **`bridge_config.example.h`**, choose **Copy**, then right-click the
    **`include`** folder and choose **Paste**.
@@ -115,6 +128,7 @@ Ports for later: the ESP32 uses **8883**, the phone uses **8884**.
    ```c
    #define WIFI_SSID "MyHomeWifi"                        // your Wi-Fi name (case sensitive)
    #define WIFI_PASSWORD "my wifi password"              // your Wi-Fi password
+   #define WIFI_COUNTRY "GB"                             // your country, 2 letters (US, DE, AU...)
 
    #define TIMEZONE "GMT0BST,M3.5.0/1,M10.5.0"           // UK. Other zones are listed in the file.
 
@@ -127,6 +141,9 @@ Ports for later: the ESP32 uses **8883**, the phone uses **8884**.
    #define MQTT_BASE_TOPIC "lepro/bulb1"                 // leave as is
    ```
 
+   Use the same Wi-Fi name your phone shows. With an ESP32-C5 it doesn't
+   matter whether it's a 2.4 GHz or 5 GHz network.
+
    Optional: set `WEB_PASSWORD` if you want a password on the home-network page.
 
 6. Save with **Ctrl+S** (Mac: **Cmd+S**).
@@ -137,11 +154,11 @@ Ports for later: the ESP32 uses **8883**, the phone uses **8884**.
 
 1. Make sure the ESP32 is plugged into the computer.
 2. In the **blue bar at the bottom** of VS Code, click the environment selector.
-   It shows something like **"Default (firmware)"** or **"env:esp32dev"**.
-   Choose the environment from Part 1, e.g. **`env:esp32dev`**.
+   It shows something like **"Default (firmware)"** or **"env:esp32c5"**.
+   Choose the environment from Part 1, e.g. **`env:esp32c5`**.
 3. Click the **→ (Upload)** arrow in the bottom bar.
-   Alternatively: alien icon → **Project Tasks → esp32dev → General → Upload**.
-4. The first build takes a few minutes. When the terminal says
+   Alternatively: alien icon → **Project Tasks → esp32c5 → General → Upload**.
+4. The first build takes several minutes. When the terminal says
    `Connecting....`, it is talking to the board. The upload is done when it says
    **`SUCCESS`**.
 
@@ -149,7 +166,8 @@ Ports for later: the ESP32 uses **8883**, the phone uses **8884**.
 
    | Message | Fix |
    |---|---|
-   | `Failed to connect to ESP32` / `Timed out waiting for packet header` / `Wrong boot mode` | Hold the **BOOT** button on the board, click Upload again, and let go when you see `Writing at 0x…` |
+   | `Failed to connect to ESP32` / `Timed out waiting for packet header` / `Wrong boot mode` | Hold the **BOOT** button on the board, click Upload again, and let go when you see `Writing at 0x…`. Still failing: hold **BOOT**, press and release **RST**, let go of **BOOT**, then Upload. |
+   | `This chip is ESP32-… not ESP32-C5` (or similar) | You picked the wrong environment in step 2. Pick the one for your chip. |
    | `Could not open port` / `No serial port found` | Close any open Serial Monitor. Check the cable and driver (Part 2). |
    | `Missing firmware/include/bridge_config.h` | The file in Part 5 isn't named exactly `bridge_config.h` or isn't in the `include` folder |
 
@@ -159,7 +177,7 @@ Ports for later: the ESP32 uses **8883**, the phone uses **8884**.
    ```
    [+0s] Lepro bridge 1.0.0 starting (type help for commands)
    [+0s] no bulb paired yet - open the web page and press Find bulbs
-   [21:03:05] Wi-Fi connected: MyHomeWifi  ->  http://lepro-bridge.local  or  http://192.168.1.40
+   [21:03:05] Wi-Fi connected: MyHomeWifi (5 GHz, channel 36)  ->  http://lepro-bridge.local  or  http://192.168.1.40
    [21:03:07] MQTT: connected as lepro-bridge-a1b2c3
    ```
 
@@ -167,10 +185,10 @@ Ports for later: the ESP32 uses **8883**, the phone uses **8884**.
 
    | If you see | It means |
    |---|---|
-   | `Still not connected to Wi-Fi …` and no `Wi-Fi connected` line | Wrong Wi-Fi name or password, or no 2.4 GHz network. After 20 seconds the ESP32 lists the networks it can see. If yours is listed, the password is wrong. If it isn't listed, see *"My Wi-Fi is 5 GHz only"* below. |
+   | `Still not connected to Wi-Fi …` and no `Wi-Fi connected` line | Wrong Wi-Fi name or password. After 20 seconds the ESP32 lists the networks it can see, with their band. If yours is listed, the password is wrong. If it isn't listed: check the name's spelling and capitals, and move the ESP32 closer to the router. With a non-C5 board, also see *"My Wi-Fi is 5 GHz only"* below. |
    | `MQTT: connect failed (state 4)` or `(state 5)` | Wrong MQTT username/password, or the login lacks Publish and Subscribe permission |
    | `MQTT: connect failed (state -2)` | Wrong `MQTT_HOST`, or the port isn't 8883 |
-   | Nothing at all in the monitor | Press EN/RST. On an S3/C3 board, try the `-usb` environment from Part 1. |
+   | Nothing at all in the monitor | Press EN/RST. On a C5/S3/C3 board, check you used the environment matching the USB port you're plugged into (Part 1), e.g. `esp32c5-usb` for the port labelled **USB**. |
 
 ---
 
@@ -277,9 +295,13 @@ The schedules live on the ESP32, so they run with your phone off.
 **The bulb doesn't need your Wi-Fi at all with this setup.** The ESP32 controls it
 over Bluetooth, so you can skip the Lepro app's Wi-Fi setup entirely.
 
-**The ESP32 does need Wi-Fi, and its radio is 2.4 GHz only.** Without 2.4 GHz
-it can't reach the internet (for remote control) or set its clock (for
-schedules). Ways to give it 2.4 GHz:
+**With an ESP32-C5 there is nothing to do.** It joins 2.4 GHz and 5 GHz
+networks by itself, so leave your router as it is. Set `WIFI_COUNTRY` in
+Part 5 so it can use every 5 GHz channel allowed where you live.
+
+**Every other ESP32 needs 2.4 GHz.** Without it, the ESP32 can't reach the
+internet (for remote control) or set its clock (for schedules). Ways to give it
+2.4 GHz, or simply use an ESP32-C5 instead:
 
 1. **Turn on 2.4 GHz in your router.** Almost every home router has it.
    - Open the router's admin page. The address is usually printed on a sticker
@@ -307,6 +329,8 @@ schedules). Ways to give it 2.4 GHz:
   connect. For faster response, set `BULB_KEEP_CONNECTED 1` (the Lepro app then
   can't connect).
 - **Updating the firmware later**: plug into the computer and click Upload again.
-  Pairing and schedules are kept.
+  Pairing and schedules are kept. You can also update over Wi-Fi with the
+  `esp32c5-ota` environment (set `OTA_PASSWORD` in `bridge_config.h` and the
+  same password in `platformio.ini`).
 - **Something not working?** Open the home page (`http://lepro-bridge.local`) →
   **Bulb & bridge → Show log**, or use the Serial Monitor, and send me what it says.

@@ -12,10 +12,10 @@ static const uint16_t kPreferredMtu = 247;
 void BleLink::begin(const char* deviceName) {
   NimBLEDevice::init(deviceName);
   NimBLEDevice::setMTU(kPreferredMtu);
-  NimBLEDevice::setPower(ESP_PWR_LVL_P9);
+  NimBLEDevice::setPower(9);  // dBm
   rxQueue_ = xQueueCreate(24, sizeof(RxItem));
   client_ = NimBLEDevice::createClient();
-  client_->setConnectTimeout(10);  // seconds
+  client_->setConnectTimeout(10000);  // ms
 }
 
 std::vector<ScanEntry> BleLink::scan(uint32_t seconds) {
@@ -24,10 +24,10 @@ std::vector<ScanEntry> BleLink::scan(uint32_t seconds) {
   s->setActiveScan(true);
   s->setInterval(100);
   s->setWindow(90);
-  NimBLEScanResults results = s->start(seconds, false);
+  NimBLEScanResults results = s->getResults(seconds * 1000, false);  // blocks for the scan
   NimBLEUUID svc(lepro::SERVICE_UUID);
   for (int i = 0; i < results.getCount(); i++) {
-    NimBLEAdvertisedDevice d = results.getDevice(i);
+    const NimBLEAdvertisedDevice& d = *results.getDevice(i);
     ScanEntry e;
     e.address = d.getAddress().toString();
     e.addrType = d.getAddress().getType();
@@ -127,13 +127,9 @@ void BleLink::dumpGatt(const std::string& address, uint8_t addrType) {
     return;
   }
   LOG("diagnose: MTU %u, rssi %d", client_->getMTU(), client_->getRssi());
-  std::vector<NimBLERemoteService*>* services = client_->getServices(true);
-  for (size_t i = 0; i < services->size(); i++) {
-    NimBLERemoteService* s = (*services)[i];
+  for (NimBLERemoteService* s : client_->getServices(true)) {
     LOG("service %s", s->getUUID().toString().c_str());
-    std::vector<NimBLERemoteCharacteristic*>* chars = s->getCharacteristics(true);
-    for (size_t j = 0; j < chars->size(); j++) {
-      NimBLERemoteCharacteristic* c = (*chars)[j];
+    for (NimBLERemoteCharacteristic* c : s->getCharacteristics(true)) {
       LOG("  char %s handle %u%s%s%s%s", c->getUUID().toString().c_str(), c->getHandle(),
           c->canRead() ? " read" : "", c->canWrite() ? " write" : "",
           c->canWriteNoResponse() ? " write-no-rsp" : "", c->canNotify() ? " notify" : "");

@@ -3,9 +3,15 @@
 #pragma once
 
 // ---------------------------------------------------------------- Wi-Fi ---
-// 2.4 GHz network only (the ESP32 cannot use 5 GHz).
+// ESP32-C5: any network, 2.4 GHz or 5 GHz, so no router changes are needed.
+// Other ESP32s (classic, S3, C3): the network must have 2.4 GHz.
 #define WIFI_SSID "your-wifi-name"
 #define WIFI_PASSWORD "your-wifi-password"
+
+// Your country as two capital letters, e.g. "GB", "US", "DE", "AU", "CA".
+// Lets the ESP32 use every Wi-Fi channel allowed where you live (matters most
+// for 5 GHz on the ESP32-C5). Leave "" to use the chip's worldwide default.
+#define WIFI_COUNTRY ""
 
 // Name on your network: the local page is http://lepro-bridge.local
 #define DEVICE_NAME "lepro-bridge"
@@ -48,7 +54,7 @@
 #define WEB_USER "admin"
 #define WEB_PASSWORD ""
 
-// Password for over-the-air firmware updates (pio run -e esp32dev-ota -t upload).
+// Password for over-the-air firmware updates (pio run -e esp32c5-ota -t upload).
 #define OTA_PASSWORD "change-me"
 
 // ------------------------------------------------------------ The bulb ---

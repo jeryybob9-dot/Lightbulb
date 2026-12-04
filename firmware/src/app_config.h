@@ -87,3 +87,6 @@
 #ifndef WIFI_PASSWORD
 #define WIFI_PASSWORD ""
 #endif
+#ifndef WIFI_COUNTRY
+#define WIFI_COUNTRY ""
+#endif

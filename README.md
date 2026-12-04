@@ -42,14 +42,14 @@ What you get:
 
 ## What you need
 
-- An **ESP32** board: classic ESP32 (WROOM/DevKit), ESP32-S3 or ESP32-C3.
-  *Not* the ESP32-S2, which has no Bluetooth. The ESP32-C5 (the one with 5 GHz
-  Wi-Fi) is not supported yet: it needs the newer Arduino 3.x toolchain.
+- An **ESP32** board: **ESP32-C5** (recommended: dual-band Wi-Fi), classic ESP32
+  (WROOM/DevKit), ESP32-S3 or ESP32-C3. *Not* the ESP32-S2, which has no Bluetooth.
 - A USB cable and a computer with [VS Code](https://code.visualstudio.com/) and the
   [PlatformIO extension](https://platformio.org/install/ide?install=vscode), or the
   `pio` command-line tool.
-- 2.4 GHz Wi-Fi. The ESP32 must sit within Bluetooth range of the bulb, ideally
-  within a few metres and the same room or the next one.
+- Wi-Fi: the ESP32-C5 joins 2.4 GHz or 5 GHz networks, so no router changes are
+  needed. Other ESP32s need 2.4 GHz. The ESP32 must sit within Bluetooth range of
+  the bulb, ideally within a few metres and the same room or the next one.
 - For control from outside your home: a free [HiveMQ Cloud](https://www.hivemq.com/products/mqtt-cloud-broker/)
   account. Any MQTT broker that offers WebSockets also works.
 
@@ -78,7 +78,8 @@ Edit `firmware/include/bridge_config.h`:
 
 | Setting | What to put |
 |---|---|
-| `WIFI_SSID`, `WIFI_PASSWORD` | your 2.4 GHz Wi-Fi |
+| `WIFI_SSID`, `WIFI_PASSWORD` | your Wi-Fi (any band on the ESP32-C5; 2.4 GHz on other boards) |
+| `WIFI_COUNTRY` | your two-letter country code, e.g. `GB` or `US` (lets the C5 use all local 5 GHz channels) |
 | `TIMEZONE` | your time zone (examples in the file; UK is the default) |
 | `MQTT_HOST` | the cluster URL from step 1 (no `https://`, no port) |
 | `MQTT_USER`, `MQTT_PASSWORD` | the **ESP32** credentials from step 1 |
@@ -92,15 +93,21 @@ Edit `firmware/include/bridge_config.h`:
 Plug in the ESP32, then either:
 
 - **VS Code**: open the `firmware` folder. In the PlatformIO toolbar pick the
-  `env:esp32dev` environment, or `esp32s3` / `esp32c3` for those boards. For
-  S3/C3 boards that only have the chip's own USB port (e.g. "C3 SuperMini"), use
-  `esp32s3-usb` / `esp32c3-usb`. Click **Upload**, then **Serial Monitor**.
+  environment for your board: `esp32c5` (C5 on its UART port), `esp32dev`
+  (classic ESP32), `esp32s3` or `esp32c3`. If the board is plugged in through
+  the chip's own USB port, or only has that port (e.g. "C3 SuperMini"), use
+  `esp32c5-usb` / `esp32s3-usb` / `esp32c3-usb`. Click **Upload**, then
+  **Serial Monitor**.
 - **Command line**:
   ```bash
   cd firmware
-  pio run -e esp32dev -t upload
+  pio run -e esp32c5 -t upload
   pio device monitor
   ```
+
+The build uses the [pioarduino](https://github.com/pioarduino/platform-espressif32)
+platform (Arduino core 4.x / ESP-IDF 6.1), which the ESP32-C5 needs. The first
+build downloads about 1 GB of tools (about 8 GB of disk once unpacked).
 
 The serial monitor shows something like:
 
@@ -229,10 +236,11 @@ With `pio device monitor` open, type `help`. Useful commands: `status`, `on`,
 ## Updating the firmware over Wi-Fi
 
 Set `OTA_PASSWORD` in `bridge_config.h` and the same value in `upload_flags` of the
-`esp32dev-ota` environment in `platformio.ini`, then:
+`esp32c5-ota` environment in `platformio.ini` (change its `extends` line for
+another board), then:
 
 ```bash
-pio run -e esp32dev-ota -t upload
+pio run -e esp32c5-ota -t upload
 ```
 
 ## Project layout

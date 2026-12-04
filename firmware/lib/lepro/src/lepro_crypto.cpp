@@ -4,7 +4,12 @@
 #include <stdio.h>
 #include <string.h>
 
-#if defined(ARDUINO) || defined(ESP_PLATFORM)
+#if (defined(ARDUINO) || defined(ESP_PLATFORM) || defined(LEPRO_FORCE_PSA)) && \
+    (defined(LEPRO_FORCE_PSA) || !__has_include(<mbedtls/aes.h>))
+// ESP-IDF 6 (Arduino core 4.x): the classic mbedtls AES API is private, use PSA.
+#include <psa/crypto.h>
+#define LEPRO_USE_PSA 1
+#elif defined(ARDUINO) || defined(ESP_PLATFORM)
 #include <mbedtls/aes.h>
 #define LEPRO_USE_MBEDTLS 1
 #else
@@ -69,7 +74,38 @@ void deriveSessionKey(const uint8_t macKey[16], uint32_t sessionRand, uint8_t ke
 // Raw CBC over whole blocks (len must be a multiple of 16).
 static bool cbcRaw(bool encrypt, const uint8_t key[16], const uint8_t iv[16], const uint8_t* in,
                    size_t len, uint8_t* out) {
-#ifdef LEPRO_USE_MBEDTLS
+#if defined(LEPRO_USE_PSA)
+  if (psa_crypto_init() != PSA_SUCCESS) return false;
+  psa_key_attributes_t attr = PSA_KEY_ATTRIBUTES_INIT;
+  psa_set_key_type(&attr, PSA_KEY_TYPE_AES);
+  psa_set_key_bits(&attr, 128);
+  psa_set_key_usage_flags(&attr, encrypt ? PSA_KEY_USAGE_ENCRYPT : PSA_KEY_USAGE_DECRYPT);
+  psa_set_key_algorithm(&attr, PSA_ALG_CBC_NO_PADDING);
+  psa_key_id_t keyId = 0;
+  psa_status_t st = psa_import_key(&attr, key, 16, &keyId);
+  psa_reset_key_attributes(&attr);
+  if (st != PSA_SUCCESS) return false;
+  // Separate buffers (with a spare block) so in-place calls and any driver
+  // that wants room for an extra block are both safe.
+  uint8_t* tmpIn = new uint8_t[len];
+  uint8_t* tmpOut = new uint8_t[len + 16];
+  memcpy(tmpIn, in, len);
+  psa_cipher_operation_t op = PSA_CIPHER_OPERATION_INIT;
+  size_t outLen = 0;
+  size_t finLen = 0;
+  st = encrypt ? psa_cipher_encrypt_setup(&op, keyId, PSA_ALG_CBC_NO_PADDING)
+               : psa_cipher_decrypt_setup(&op, keyId, PSA_ALG_CBC_NO_PADDING);
+  if (st == PSA_SUCCESS) st = psa_cipher_set_iv(&op, iv, 16);
+  if (st == PSA_SUCCESS) st = psa_cipher_update(&op, tmpIn, len, tmpOut, len + 16, &outLen);
+  if (st == PSA_SUCCESS) st = psa_cipher_finish(&op, tmpOut + outLen, len + 16 - outLen, &finLen);
+  if (st != PSA_SUCCESS) psa_cipher_abort(&op);
+  psa_destroy_key(keyId);
+  bool ok = st == PSA_SUCCESS && outLen + finLen == len;
+  if (ok) memcpy(out, tmpOut, len);
+  delete[] tmpIn;
+  delete[] tmpOut;
+  return ok;
+#elif defined(LEPRO_USE_MBEDTLS)
   // Work on a private copy so in-place calls are safe with hardware AES too.
   uint8_t* tmp = new uint8_t[len];
   memcpy(tmp, in, len);

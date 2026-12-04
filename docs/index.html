@@ -505,7 +505,7 @@ function renderInfo() {
   const rows = [
     ["Bulb", i.paired ? (i.bulb.name ? i.bulb.name + " · " : "") + i.bulb.address.toUpperCase() : "not paired"],
     ["Bluetooth", i.link + (i.bulb && i.bulb.rssi ? " · " + i.bulb.rssi + " dBm" : "")],
-    ["Wi-Fi", (i.wifi.ssid || "—") + (i.wifi.rssi ? " · " + i.wifi.rssi + " dBm" : "") + (i.wifi.ip ? " · " + i.wifi.ip : "")],
+    ["Wi-Fi", (i.wifi.ssid || "—") + (i.wifi.band ? " · " + i.wifi.band : "") + (i.wifi.rssi ? " · " + i.wifi.rssi + " dBm" : "") + (i.wifi.ip ? " · " + i.wifi.ip : "")],
     ["Remote", i.mqtt_enabled ? (i.mqtt ? "connected · " + i.base_topic : "not connected") : "off (local only)"],
     ["Clock", i.time ? i.time : "not set yet"],
     ["Firmware", i.version + " · up " + fmtUptime(i.uptime)],
