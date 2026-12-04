@@ -33,6 +33,7 @@ Look at the metal can on the board and at its USB port(s):
 | Says **ESP32-C3** and has a small USB chip (CP2102 / CH340) next to the port | `esp32c3` |
 | **ESP32-C3 "SuperMini"** or any tiny C3 board without a USB chip | `esp32c3-usb` |
 | Says **ESP32-S2** | ❌ won't work (no Bluetooth). Use another board. |
+| Says **ESP32-C5** | ⚠️ Not supported by this firmware yet. Its newer chip needs a newer build toolchain. |
 
 **If unsure, use `esp32dev`.** It is the most common board.
 
@@ -166,7 +167,7 @@ Ports for later: the ESP32 uses **8883**, the phone uses **8884**.
 
    | If you see | It means |
    |---|---|
-   | `Still not connected to Wi-Fi …` and no `Wi-Fi connected` line | Wrong Wi-Fi name or password, or a 5 GHz-only network. Fix Part 5 and upload again. |
+   | `Still not connected to Wi-Fi …` and no `Wi-Fi connected` line | Wrong Wi-Fi name or password, or no 2.4 GHz network. After 20 seconds the ESP32 lists the networks it can see. If yours is listed, the password is wrong. If it isn't listed, see *"My Wi-Fi is 5 GHz only"* below. |
    | `MQTT: connect failed (state 4)` or `(state 5)` | Wrong MQTT username/password, or the login lacks Publish and Subscribe permission |
    | `MQTT: connect failed (state -2)` | Wrong `MQTT_HOST`, or the port isn't 8883 |
    | Nothing at all in the monitor | Press EN/RST. On an S3/C3 board, try the `-usb` environment from Part 1. |
@@ -270,6 +271,33 @@ Then check two things:
 The schedules live on the ESP32, so they run with your phone off.
 
 ---
+
+## My Wi-Fi is 5 GHz only
+
+**The bulb doesn't need your Wi-Fi at all with this setup.** The ESP32 controls it
+over Bluetooth, so you can skip the Lepro app's Wi-Fi setup entirely.
+
+**The ESP32 does need Wi-Fi, and its radio is 2.4 GHz only.** Without 2.4 GHz
+it can't reach the internet (for remote control) or set its clock (for
+schedules). Ways to give it 2.4 GHz:
+
+1. **Turn on 2.4 GHz in your router.** Almost every home router has it.
+   - Open the router's admin page. The address is usually printed on a sticker
+     on the router, e.g. `192.168.1.1`.
+   - Find **Wireless / Wi-Fi settings** and make sure the **2.4 GHz** band is
+     **enabled**.
+   - If the router has "Smart Connect" / "band steering" (one name for both
+     bands), that's fine: the ESP32 joins the 2.4 GHz side automatically.
+   - Some routers let you give 2.4 GHz its own name, e.g. `MyWifi-2G`. If yours
+     does, put that name in `WIFI_SSID`.
+   - Using a mesh system (Google/Nest, Eero, Deco…)? 2.4 GHz is on by default
+     and can't be removed.
+2. **Turn on a guest network on 2.4 GHz**, if the router offers one, and use
+   that for the ESP32.
+3. **Add a cheap 2.4 GHz access point**: any old router or a small travel
+   router, plugged into your main router with a network cable.
+4. **WPA3-only networks**: if your router is set to *WPA3 only*, switch it to
+   *WPA2/WPA3* (mixed).
 
 ## Good to know
 

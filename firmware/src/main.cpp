@@ -41,8 +41,35 @@ static void maintainWifi() {
     gWifiLostMs = millis();
     if (gNetworkStarted) LOG("Wi-Fi lost, reconnecting...");
   }
+  // Never connected since boot: once, list the networks the ESP32 can see. The
+  // ESP32 radio is 2.4 GHz only, so a 5 GHz-only network will be missing here.
+  static bool scanned = false;
+  if (!gNetworkStarted && !scanned && millis() - gWifiLostMs > 20000) {
+    scanned = true;
+    WiFi.disconnect();
+    delay(100);
+    int n = WiFi.scanNetworks();
+    if (n < 0) {
+      LOG("Wi-Fi scan failed");
+    } else {
+      bool found = false;
+      LOG("Wi-Fi networks this ESP32 can see (it only sees 2.4 GHz):");
+      for (int i = 0; i < n; i++) {
+        if (i < 20) LOG("  \"%s\"  %d dBm", WiFi.SSID(i).c_str(), WiFi.RSSI(i));
+        if (WiFi.SSID(i) == WIFI_SSID) found = true;
+      }
+      if (found) {
+        LOG("\"%s\" is on 2.4 GHz, so the Wi-Fi password is probably wrong", WIFI_SSID);
+      } else {
+        LOG("\"%s\" is NOT in the list: your router isn't broadcasting it on 2.4 GHz "
+            "(or the ESP32 is out of range). Turn on the router's 2.4 GHz band.", WIFI_SSID);
+      }
+      WiFi.scanDelete();
+    }
+    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  }
   static uint32_t lastHintMs = 0;
-  if (millis() - gWifiLostMs > 20000 && millis() - lastHintMs > 30000) {
+  if (millis() - gWifiLostMs > 30000 && millis() - lastHintMs > 30000) {
     lastHintMs = millis();
     LOG("Still not connected to Wi-Fi \"%s\" - check WIFI_SSID / WIFI_PASSWORD (2.4 GHz only)",
         WIFI_SSID);

@@ -43,7 +43,8 @@ What you get:
 ## What you need
 
 - An **ESP32** board: classic ESP32 (WROOM/DevKit), ESP32-S3 or ESP32-C3.
-  *Not* the ESP32-S2, which has no Bluetooth.
+  *Not* the ESP32-S2, which has no Bluetooth. The ESP32-C5 (the one with 5 GHz
+  Wi-Fi) is not supported yet: it needs the newer Arduino 3.x toolchain.
 - A USB cable and a computer with [VS Code](https://code.visualstudio.com/) and the
   [PlatformIO extension](https://platformio.org/install/ide?install=vscode), or the
   `pio` command-line tool.
