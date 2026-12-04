@@ -87,20 +87,32 @@ Inside it you'll find a folder named **`firmware`**. You'll open that in Part 5.
 
 This is what lets your phone reach the ESP32 from outside your home.
 
-1. Go to <https://console.hivemq.cloud> and sign up for free.
-2. Create a cluster and choose the **Serverless (free)** plan. Any region is fine;
-   one near you is best.
-3. Open the cluster. On its **Overview** page, copy the **URL**. It looks like
-   `1a2b3c4d5e6f7a8b.s1.eu.hivemq.cloud`. Write it down.
-4. Open **Access Management** (sometimes called **Credentials**) and create two
-   logins. For each, set the permission to **Publish and Subscribe**:
+We use **EMQX Serverless**, which has a permanent free tier and needs no credit
+card. (HiveMQ's free Serverless plan no longer takes new sign-ups and shuts down
+on 31 December 2026.)
+
+1. Go to <https://www.emqx.com/en/cloud> and sign up for free.
+2. In the EMQX Cloud console, click **New Deployment** and choose **Serverless**.
+   - **Region**: pick the one nearest you.
+   - **Spend limit**: set it to **0**. You then can never be charged: if the free
+     quota ever ran out, the broker would just pause until the next month.
+   - Click **Deploy** and wait until the deployment shows as running.
+3. Open the deployment. On its **Overview** page, copy the **Address**. It looks
+   like `a1b2c3d4.ala.eu-central-1.emqxsl.com`. Write it down.
+4. Go to **Access Control → Authentication**, click **Add**, and create two
+   logins:
 
    | Username | Password | Used by |
    |---|---|---|
    | `esp32-bridge` | make up a long password and write it down | the ESP32 |
    | `phone` | a **different** long password, write it down | your phone app |
 
-Ports for later: the ESP32 uses **8883**, the phone uses **8884**.
+Ports for later: the ESP32 uses **8883** (MQTT over TLS) and the phone uses
+**8084** (WebSocket over TLS). You don't need to download the CA certificate
+shown on the Overview page: the firmware already trusts it.
+
+The free quota is 1 million "session minutes" a month. The ESP32 being online
+all month uses about 45,000, so a bridge and a phone stay well inside it.
 
 > Want control only on your home Wi-Fi? Skip Part 4 and Part 9, and set
 > `MQTT_ENABLED 0` in Part 5.
@@ -133,7 +145,7 @@ Ports for later: the ESP32 uses **8883**, the phone uses **8884**.
    #define TIMEZONE "GMT0BST,M3.5.0/1,M10.5.0"           // UK. Other zones are listed in the file.
 
    #define MQTT_ENABLED 1
-   #define MQTT_HOST "1a2b3c4d5e6f7a8b.s1.eu.hivemq.cloud" // cluster URL from Part 4, no https://
+   #define MQTT_HOST "a1b2c3d4.ala.eu-central-1.emqxsl.com" // Address from Part 4, nothing before it
    #define MQTT_PORT 8883
    #define MQTT_TLS 1
    #define MQTT_USER "esp32-bridge"                      // the ESP32 login from Part 4
@@ -186,8 +198,8 @@ Ports for later: the ESP32 uses **8883**, the phone uses **8884**.
    | If you see | It means |
    |---|---|
    | `Still not connected to Wi-Fi …` and no `Wi-Fi connected` line | Wrong Wi-Fi name or password. After 20 seconds the ESP32 lists the networks it can see, with their band. If yours is listed, the password is wrong. If it isn't listed: check the name's spelling and capitals, and move the ESP32 closer to the router. With a non-C5 board, also see *"My Wi-Fi is 5 GHz only"* below. |
-   | `MQTT: connect failed (state 4)` or `(state 5)` | Wrong MQTT username/password, or the login lacks Publish and Subscribe permission |
-   | `MQTT: connect failed (state -2)` | Wrong `MQTT_HOST`, or the port isn't 8883 |
+   | `MQTT: connect failed (state 4)` or `(state 5)` | Wrong MQTT username or password. Check them under **Access Control → Authentication** in EMQX. |
+   | `MQTT: connect failed (state -2)` | Wrong `MQTT_HOST`, the port isn't 8883, or the EMQX deployment is paused or stopped. A following `MQTT: TLS error` line mentioning a certificate: download the **CA certificate** from the deployment's Overview page and paste it into `MQTT_CA_CERT` (instructions in `bridge_config.h`). |
    | Nothing at all in the monitor | Press EN/RST. On a C5/S3/C3 board, check you used the environment matching the USB port you're plugged into (Part 1), e.g. `esp32c5-usb` for the port labelled **USB**. |
 
 ---
@@ -247,12 +259,17 @@ Your repo is public, so GitHub Pages hosts the app for free.
    https://jeryybob9-dot.github.io/Lightbulb/"**.
 4. On your phone, open **https://jeryybob9-dot.github.io/Lightbulb/**. A
    **Connection** box appears. Fill in:
-   - **Broker WebSocket URL**: `wss://` + your cluster URL + `:8884/mqtt`,
-     e.g. `wss://1a2b3c4d5e6f7a8b.s1.eu.hivemq.cloud:8884/mqtt`
+   - **Broker address**: the EMQX **Address** from Part 4, e.g.
+     `a1b2c3d4.ala.eu-central-1.emqxsl.com`. The app adds the rest
+     (`wss://…:8084/mqtt`) by itself.
    - **Username**: `phone`
    - **Password**: the phone password from Part 4
    - **Topic**: `lepro/bulb1`
    - Tap **Connect**. The top right turns green and says **Remote**.
+   - It says **Broker offline** instead: re-check the address and the phone
+     password. It connects but says **Bridge offline**: the ESP32 isn't
+     connected. Check its log (Part 6), and in EMQX make sure **Access Control →
+     Authorization** has no rule blocking topics starting with `lepro/`.
 5. Add it to your home screen:
    - **iPhone (Safari)**: Share button → **Add to Home Screen**
    - **Android (Chrome)**: **⋮** menu → **Add to Home screen** / **Install app**

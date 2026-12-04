@@ -31,10 +31,10 @@
 
 // ------------------------------------------------- Remote access (MQTT) ---
 // Lets you control the light from anywhere through a cloud MQTT broker.
-// A free HiveMQ Cloud "Serverless" cluster works well (see README).
+// A free EMQX Serverless deployment works well (see SETUP_GUIDE.md).
 // Set MQTT_ENABLED to 0 to use the bridge on your home Wi-Fi only.
 #define MQTT_ENABLED 1
-#define MQTT_HOST "xxxxxxxxxxxxxxxx.s1.eu.hivemq.cloud"
+#define MQTT_HOST "xxxxxxxx.ala.eu-central-1.emqxsl.com"  // the broker's address, no mqtts://
 #define MQTT_PORT 8883          // 8883 = TLS (encrypted). Use 1883 only on a home broker.
 #define MQTT_TLS 1              // 1 for cloud brokers, 0 for a plain local broker
 #define MQTT_USER "esp32-bridge"
@@ -43,9 +43,19 @@
 #define MQTT_BASE_TOPIC "lepro/bulb1"
 // 1 = announce the light to Home Assistant (MQTT discovery), if you use it.
 #define MQTT_HA_DISCOVERY 0
-// The broker's TLS certificate is checked against ISRG Root X1 (Let's Encrypt),
-// which HiveMQ Cloud uses. For another broker, paste its root CA here:
-// #define MQTT_CA_CERT "-----BEGIN CERTIFICATE-----\n...\n-----END CERTIFICATE-----\n"
+// The broker's TLS certificate is checked against the public certificate
+// authorities web browsers trust, which covers EMQX, HiveMQ and other cloud
+// brokers. Only if the log shows a certificate error: open the broker's CA
+// certificate (e.g. the one on EMQX's Overview page) in a text editor and copy
+// it in like the example below (one quoted line per line of the file, each
+// ending in \n), then delete the /* and */ lines around it.
+/*
+#define MQTT_CA_CERT \
+  "-----BEGIN CERTIFICATE-----\n" \
+  "MIIDjjCCAnagAwIBAgIQAzrx5qcRqaC7KGSxHQn65TANBgkqhkiG9w0BAQsFADBh\n" \
+  "...\n" \
+  "-----END CERTIFICATE-----\n"
+*/
 // Last resort if the certificate check fails (encrypts, but does not verify the server):
 #define MQTT_TLS_INSECURE 0
 

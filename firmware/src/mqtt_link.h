@@ -1,4 +1,4 @@
-// Remote access through an MQTT broker (e.g. a free HiveMQ Cloud cluster).
+// Remote access through an MQTT broker (e.g. a free EMQX Serverless deployment).
 //
 // Topics (prefix MQTT_BASE_TOPIC, e.g. lepro/bulb1):
 //   <base>/set            -> light command JSON (see api.h)

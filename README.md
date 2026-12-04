@@ -10,7 +10,7 @@ anywhere, with on/off/dimming **schedules** that run on the ESP32 itself.
  Phone (anywhere)                     Your home
 ┌──────────────┐   internet   ┌──────────────┐   Wi-Fi  ┌─────────┐  Bluetooth  ┌──────────┐
 │ web app      │ ───────────► │ MQTT broker  │ ◄──────► │  ESP32  │ ◄─────────► │ Lepro B1 │
-│ (docs/)      │   wss://     │ (HiveMQ free)│   TLS    │ bridge  │    BLE      │  bulb    │
+│ (docs/)      │   wss://     │ (EMQX free)  │   TLS    │ bridge  │    BLE      │  bulb    │
 └──────────────┘              └──────────────┘          └─────────┘             └──────────┘
         └──────── at home you can also open http://lepro-bridge.local directly ───┘
 ```
@@ -50,22 +50,30 @@ What you get:
 - Wi-Fi: the ESP32-C5 joins 2.4 GHz or 5 GHz networks, so no router changes are
   needed. Other ESP32s need 2.4 GHz. The ESP32 must sit within Bluetooth range of
   the bulb, ideally within a few metres and the same room or the next one.
-- For control from outside your home: a free [HiveMQ Cloud](https://www.hivemq.com/products/mqtt-cloud-broker/)
-  account. Any MQTT broker that offers WebSockets also works.
+- For control from outside your home: a free [EMQX Serverless](https://www.emqx.com/en/cloud/serverless-mqtt)
+  deployment (no credit card). Any MQTT broker with TLS and secure WebSockets also works.
+  HiveMQ's free Serverless plan no longer takes new sign-ups and ends on 31 December 2026.
 
 ## 1. Create the MQTT broker (remote access, about 5 minutes)
 
 Skip this step if you only want control on your home Wi-Fi. In that case set
 `MQTT_ENABLED 0` in step 2.
 
-1. Sign up at HiveMQ Cloud and create a free **Serverless** cluster.
-2. In the cluster's **Overview**, copy the **URL**, for example `abc123def.s1.eu.hivemq.cloud`.
-3. Under **Access Management**, create two credentials, each with *Publish and Subscribe*:
+1. Sign up at [EMQX Cloud](https://www.emqx.com/en/cloud), click **New Deployment →
+   Serverless**, set the **spend limit to 0** (it can never charge you) and deploy.
+2. In the deployment's **Overview**, copy the **Address**, for example
+   `a1b2c3d4.ala.eu-central-1.emqxsl.com`.
+3. Under **Access Control → Authentication**, add two users:
    - one for the ESP32, e.g. `esp32-bridge` + a long password
    - one for your phone, e.g. `phone` + a different long password
 
 The ESP32 connects on port **8883** (MQTT over TLS). The phone connects on port
-**8884** over secure WebSockets: `wss://<your-cluster-url>:8884/mqtt`.
+**8084** over secure WebSockets: `wss://<address>:8084/mqtt`. The app fills that
+in if you enter just the address.
+
+The firmware trusts the same public certificate authorities as a web browser
+(the Mozilla list built into the ESP32 core), so EMQX, HiveMQ and other cloud
+brokers work without pasting certificates.
 
 ## 2. Configure the firmware
 
@@ -81,7 +89,7 @@ Edit `firmware/include/bridge_config.h`:
 | `WIFI_SSID`, `WIFI_PASSWORD` | your Wi-Fi (any band on the ESP32-C5; 2.4 GHz on other boards) |
 | `WIFI_COUNTRY` | your two-letter country code, e.g. `GB` or `US` (lets the C5 use all local 5 GHz channels) |
 | `TIMEZONE` | your time zone (examples in the file; UK is the default) |
-| `MQTT_HOST` | the cluster URL from step 1 (no `https://`, no port) |
+| `MQTT_HOST` | the broker address from step 1 (no `https://`, no port) |
 | `MQTT_USER`, `MQTT_PASSWORD` | the **ESP32** credentials from step 1 |
 | `MQTT_BASE_TOPIC` | leave `lepro/bulb1`, or use a different name per bulb |
 | `WEB_PASSWORD` | optional password for the local web page |
@@ -157,7 +165,8 @@ serves it at home. To use it from anywhere, host the same file on the web:
 
 Open the hosted page on your phone. It asks for:
 
-- **Broker WebSocket URL**: `wss://<your-cluster-url>:8884/mqtt`
+- **Broker address**: the broker address, e.g. `a1b2c3d4.ala.eu-central-1.emqxsl.com`
+  (or a full URL such as `wss://host:8884/mqtt` for other brokers)
 - **Username / Password**: the **phone** credentials from step 1
 - **Topic**: the same `MQTT_BASE_TOPIC` as in `bridge_config.h`
 
@@ -227,9 +236,9 @@ With `pio device monitor` open, type `help`. Useful commands: `status`, `on`,
 | `did not answer the handshake (wrong keys?)` | The bulb was reset or re-added in the Lepro app. Pair again. |
 | Warm and cool are swapped | Set `CT_INVERT 1`. |
 | Reacts slowly | The first command after an idle disconnect has to reconnect first. Set `BULB_KEEP_CONNECTED 1` to stay connected (the Lepro app then can't connect). You can also try `LEPRO_SEND_DELAY_MS 150` and `LEPRO_COMMIT_ROUNDS 1`. |
-| `MQTT: connect failed (state -2)` | Network or TLS problem: check `MQTT_HOST`, port 8883 and `MQTT_TLS 1`. For a broker that does not use Let's Encrypt, set `MQTT_CA_CERT`. |
+| `MQTT: connect failed (state -2)` | Network or TLS problem: check `MQTT_HOST`, port 8883 and `MQTT_TLS 1`, and that the broker isn't paused. If a `TLS error` line mentions the certificate, set `MQTT_CA_CERT` to the broker's CA. |
 | `MQTT: connect failed (state 4/5)` | Wrong broker username or password, or missing permissions. |
-| App says *Broker offline* | Check the `wss://…:8884/mqtt` URL and the phone credentials (gear icon). |
+| App says *Broker offline* | Check the broker address and the phone credentials (gear icon). |
 | App says *Bridge offline* | The ESP32 is off or has no internet. Check the serial monitor. |
 | Schedules don't run | **Bulb & bridge → Clock** must show the time. If it doesn't, the ESP32 has no internet for NTP. Check `TIMEZONE`. |
 

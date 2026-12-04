@@ -5,7 +5,6 @@
 
 #include "api.h"
 #include "app_config.h"
-#include "certs.h"
 #include "light.h"
 #include "log.h"
 #include "scheduler.h"
@@ -29,7 +28,10 @@ void MqttLink::begin() {
 #elif defined(MQTT_CA_CERT)
   tls_.setCACert(MQTT_CA_CERT);
 #else
-  tls_.setCACert(ISRG_ROOT_X1);
+  // Trust the same public certificate authorities as a web browser (Mozilla's
+  // list, built into the ESP32 core), so any cloud broker with a normal
+  // certificate works (EMQX, HiveMQ, ...) without pasting certificates.
+  tls_.useBuiltinCACertBundle();
 #endif
   client_.setClient(tls_);
 #else
@@ -65,6 +67,10 @@ void MqttLink::connect() {
   if (!ok) {
     LOG("MQTT: connect failed (state %d) - retrying in %lus", client_.state(),
         (unsigned long)(backoffMs_ / 1000));
+#if MQTT_TLS
+    char tlsErr[100];
+    if (tls_.lastError(tlsErr, sizeof(tlsErr)) != 0) LOG("MQTT: TLS error: %s", tlsErr);
+#endif
     backoffMs_ = backoffMs_ * 2 > 60000 ? 60000 : backoffMs_ * 2;
     return;
   }

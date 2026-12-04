@@ -226,8 +226,8 @@ dialog h3{margin:0 0 6px;font-size:18px}
   <h3>Connection</h3>
   <p class="muted small" id="setIntro"></p>
   <div id="remoteFields">
-    <label class="f" for="cUrl">Broker WebSocket URL</label>
-    <input type="url" id="cUrl" placeholder="wss://xxxxxxxx.s1.eu.hivemq.cloud:8884/mqtt" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <label class="f" for="cUrl">Broker address (or full WebSocket URL)</label>
+    <input type="text" inputmode="url" id="cUrl" placeholder="xxxxxxxx.ala.eu-central-1.emqxsl.com" autocomplete="off" autocapitalize="off" spellcheck="false">
     <label class="f" for="cUser">Username</label>
     <input type="text" id="cUser" autocomplete="username" autocapitalize="off" spellcheck="false">
     <label class="f" for="cPass">Password</label>
@@ -698,17 +698,31 @@ function openSettings(isLocal) {
   $("#cUrl").value = c.url || ""; $("#cUser").value = c.user || ""; $("#cPass").value = c.pass || ""; $("#cTopic").value = c.topic || "lepro/bulb1";
   $("#setIntro").textContent = isLocal
     ? "You are talking to the bridge directly on your home Wi-Fi. To control the light from anywhere, open this page from its hosted address (see README) and enter your broker details there."
-    : "Enter the details of your MQTT broker (for HiveMQ Cloud use port 8884 and path /mqtt). Use the phone/app credentials you created on the broker.";
+    : "Enter your MQTT broker's address. For EMQX Serverless, the address alone is enough (the app adds wss:// and port 8084). For other brokers, enter the full URL, e.g. wss://host:8884/mqtt. Use the phone credentials you created on the broker.";
   $("#cLocal").classList.toggle("hidden", isLocal);
   $("#setDlg").showModal();
+}
+// "host" -> "wss://host:8084/mqtt" (EMQX Serverless); "wss://host" -> adds /mqtt;
+// a full ws:// or wss:// URL with a path is used as is.
+function brokerUrl(v) {
+  v = v.trim().replace(/^mqtts?:\/\//i, "");
+  if (!v) return "";
+  if (!/^wss?:\/\//i.test(v)) {
+    // 8883/1883 are the ESP32's (non-WebSocket) ports: use the WebSocket default.
+    v = v.replace(/^https?:\/\//i, "").replace(/\/+$/, "").replace(/:(8883|1883)(?=\/|$)/, "");
+    if (!/:\d+(\/|$)/.test(v)) v = v.replace(/^([^/]+)/, "$1:8084");
+    v = "wss://" + v;
+  }
+  if (!/^wss?:\/\/[^/]+\/./i.test(v)) v = v.replace(/\/?$/, "/mqtt");
+  return v;
 }
 function setupSettings(isLocal) {
   $("#settingsBtn").addEventListener("click", () => openSettings(isLocal));
   $("#cCancel").addEventListener("click", () => $("#setDlg").close());
   $("#cLocal").addEventListener("click", () => { toast("Local mode only works on the bridge's own page: http://lepro-bridge.local", true); });
   $("#cSave").addEventListener("click", () => {
-    const c = { url: $("#cUrl").value.trim(), user: $("#cUser").value.trim(), pass: $("#cPass").value, topic: $("#cTopic").value.trim() || "lepro/bulb1" };
-    if (!/^wss?:\/\//.test(c.url)) { toast("The URL must start with wss://", true); return; }
+    const c = { url: brokerUrl($("#cUrl").value), user: $("#cUser").value.trim(), pass: $("#cPass").value, topic: $("#cTopic").value.trim() || "lepro/bulb1" };
+    if (!c.url) { toast("Enter the broker address", true); return; }
     localStorage.setItem(CFG_KEY, JSON.stringify(c));
     location.reload();
   });
