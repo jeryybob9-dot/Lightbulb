@@ -41,6 +41,12 @@ static void maintainWifi() {
     gWifiLostMs = millis();
     if (gNetworkStarted) LOG("Wi-Fi lost, reconnecting...");
   }
+  static uint32_t lastHintMs = 0;
+  if (millis() - gWifiLostMs > 20000 && millis() - lastHintMs > 30000) {
+    lastHintMs = millis();
+    LOG("Still not connected to Wi-Fi \"%s\" - check WIFI_SSID / WIFI_PASSWORD (2.4 GHz only)",
+        WIFI_SSID);
+  }
   // Schedules keep running offline; only reboot after a long outage.
   if (millis() - gWifiLostMs > 10UL * 60UL * 1000UL) {
     LOG("Wi-Fi down for 10 minutes - restarting");

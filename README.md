@@ -3,6 +3,9 @@
 Use a spare ESP32 to control a **Lepro B1** Bluetooth bulb from your phone, from
 anywhere, with on/off/dimming **schedules** that run on the ESP32 itself.
 
+> **New here? Follow [SETUP_GUIDE.md](SETUP_GUIDE.md).** It walks through every
+> step, from installing the tools to your first schedule.
+
 ```
  Phone (anywhere)                     Your home
 ┌──────────────┐   internet   ┌──────────────┐   Wi-Fi  ┌─────────┐  Bluetooth  ┌──────────┐
@@ -88,8 +91,9 @@ Edit `firmware/include/bridge_config.h`:
 Plug in the ESP32, then either:
 
 - **VS Code**: open the `firmware` folder. In the PlatformIO toolbar pick the
-  `env:esp32dev` environment, or `esp32s3` / `esp32c3` for those boards. Click
-  **Upload**, then **Serial Monitor**.
+  `env:esp32dev` environment, or `esp32s3` / `esp32c3` for those boards. For
+  S3/C3 boards that only have the chip's own USB port (e.g. "C3 SuperMini"), use
+  `esp32s3-usb` / `esp32c3-usb`. Click **Upload**, then **Serial Monitor**.
 - **Command line**:
   ```bash
   cd firmware

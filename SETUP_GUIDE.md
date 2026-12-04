@@ -1,0 +1,284 @@
+# Setup guide: every step from unboxing to schedules
+
+Plan for about an hour the first time. Do the parts in order.
+
+**There is no wiring.** The ESP32 talks to the bulb over Bluetooth (wireless).
+The only cable is a USB cable: to your computer for flashing, then to a USB phone
+charger for good.
+
+---
+
+## Part 0: What you need
+
+- [ ] An ESP32 board (see Part 1 to check which kind)
+- [ ] A USB **data** cable that fits the board. Charge-only cables are a common
+      reason the computer can't see the board; if in doubt, use the cable from a phone.
+- [ ] A computer (Windows, Mac or Linux)
+- [ ] A USB phone charger (5 V, 1 A or more) to power the ESP32 permanently
+- [ ] Your Wi-Fi name and password. It must be 2.4 GHz; a router that broadcasts
+      2.4 and 5 GHz under one name is fine.
+- [ ] The Lepro B1 in a lamp or ceiling socket, and your phone
+
+---
+
+## Part 1: Work out which ESP32 you have
+
+Look at the metal can on the board and at its USB port(s):
+
+| Your board | Build to use ("environment") |
+|---|---|
+| Says **ESP32-WROOM-32** / **ESP32-WROVER**, or is sold as "ESP32 DevKit V1", "NodeMCU-32S", "DOIT ESP32" | `esp32dev` |
+| Says **ESP32-S3** and has **two** USB ports | `esp32s3`, plugged into the port labelled **UART** or **COM** |
+| Says **ESP32-S3** and has **one** USB port | `esp32s3-usb` |
+| Says **ESP32-C3** and has a small USB chip (CP2102 / CH340) next to the port | `esp32c3` |
+| **ESP32-C3 "SuperMini"** or any tiny C3 board without a USB chip | `esp32c3-usb` |
+| Says **ESP32-S2** | ❌ won't work (no Bluetooth). Use another board. |
+
+**If unsure, use `esp32dev`.** It is the most common board.
+
+---
+
+## Part 2: Install the software on your computer
+
+1. Install **Visual Studio Code**: <https://code.visualstudio.com/>.
+2. Open VS Code. Click the **Extensions** icon in the left bar (four squares),
+   search for **PlatformIO IDE** and click **Install**.
+3. Wait until PlatformIO says it has finished installing (bottom-right corner;
+   this can take a few minutes), then **restart VS Code** when asked. An ant/alien
+   head icon appears in the left bar.
+4. Plug the ESP32 into the computer with the USB cable. A light on the board
+   should come on.
+5. Check that the computer sees the board:
+   - **Windows**: open **Device Manager → Ports (COM & LPT)**. You should see
+     something like *Silicon Labs CP210x (COM3)*, *USB-SERIAL CH340 (COM4)* or
+     *USB Serial Device (COM5)*.
+     - It shows as an unknown device: install the driver for the small chip next
+       to the USB port. That is the **CP210x** driver from silabs.com, or the
+       **CH340** driver from wch-ic.com. Unplug and replug afterwards.
+     - Nothing appears at all: try a different USB cable.
+   - **Mac / Linux**: usually works without drivers. If the upload in Part 6
+     can't find a port, install the CH340 or CP210x driver.
+
+---
+
+## Part 3: Download the project
+
+1. Open <https://github.com/jeryybob9-dot/Lightbulb>.
+2. Click the green **Code** button, then **Download ZIP**.
+3. Unzip it somewhere easy to find, e.g. `Documents`. The folder may be called
+   `Lightbulb-claude-affectionate-euler-l5nr93`; that's fine.
+
+Inside it you'll find a folder named **`firmware`**. You'll open that in Part 5.
+
+---
+
+## Part 4: Create the free cloud broker (remote control)
+
+This is what lets your phone reach the ESP32 from outside your home.
+
+1. Go to <https://console.hivemq.cloud> and sign up for free.
+2. Create a cluster and choose the **Serverless (free)** plan. Any region is fine;
+   one near you is best.
+3. Open the cluster. On its **Overview** page, copy the **URL**. It looks like
+   `1a2b3c4d5e6f7a8b.s1.eu.hivemq.cloud`. Write it down.
+4. Open **Access Management** (sometimes called **Credentials**) and create two
+   logins. For each, set the permission to **Publish and Subscribe**:
+
+   | Username | Password | Used by |
+   |---|---|---|
+   | `esp32-bridge` | make up a long password and write it down | the ESP32 |
+   | `phone` | a **different** long password, write it down | your phone app |
+
+Ports for later: the ESP32 uses **8883**, the phone uses **8884**.
+
+> Want control only on your home Wi-Fi? Skip Part 4 and Part 9, and set
+> `MQTT_ENABLED 0` in Part 5.
+
+---
+
+## Part 5: Enter your settings
+
+1. In VS Code: **File → Open Folder…**, then select the **`firmware`** folder
+   inside the unzipped project. Pick the folder that contains `platformio.ini`,
+   not the top folder. If VS Code asks whether you trust the authors, click **Yes**.
+2. PlatformIO now sets the project up. The first time, it downloads the ESP32
+   tools (a few hundred MB). Let it finish; the progress shows in the bottom bar.
+3. In the file list on the left, open the **`include`** folder. Right-click
+   **`bridge_config.example.h`**, choose **Copy**, then right-click the
+   **`include`** folder and choose **Paste**.
+4. Right-click the new copy, choose **Rename**, and name it exactly
+   **`bridge_config.h`**.
+5. Open `bridge_config.h` and change these lines. Keep the quotes and replace
+   only the text inside them:
+
+   ```c
+   #define WIFI_SSID "MyHomeWifi"                        // your Wi-Fi name (case sensitive)
+   #define WIFI_PASSWORD "my wifi password"              // your Wi-Fi password
+
+   #define TIMEZONE "GMT0BST,M3.5.0/1,M10.5.0"           // UK. Other zones are listed in the file.
+
+   #define MQTT_ENABLED 1
+   #define MQTT_HOST "1a2b3c4d5e6f7a8b.s1.eu.hivemq.cloud" // cluster URL from Part 4, no https://
+   #define MQTT_PORT 8883
+   #define MQTT_TLS 1
+   #define MQTT_USER "esp32-bridge"                      // the ESP32 login from Part 4
+   #define MQTT_PASSWORD "the-esp32-password"
+   #define MQTT_BASE_TOPIC "lepro/bulb1"                 // leave as is
+   ```
+
+   Optional: set `WEB_PASSWORD` if you want a password on the home-network page.
+
+6. Save with **Ctrl+S** (Mac: **Cmd+S**).
+
+---
+
+## Part 6: Flash the ESP32
+
+1. Make sure the ESP32 is plugged into the computer.
+2. In the **blue bar at the bottom** of VS Code, click the environment selector.
+   It shows something like **"Default (firmware)"** or **"env:esp32dev"**.
+   Choose the environment from Part 1, e.g. **`env:esp32dev`**.
+3. Click the **→ (Upload)** arrow in the bottom bar.
+   Alternatively: alien icon → **Project Tasks → esp32dev → General → Upload**.
+4. The first build takes a few minutes. When the terminal says
+   `Connecting....`, it is talking to the board. The upload is done when it says
+   **`SUCCESS`**.
+
+   If it fails:
+
+   | Message | Fix |
+   |---|---|
+   | `Failed to connect to ESP32` / `Timed out waiting for packet header` / `Wrong boot mode` | Hold the **BOOT** button on the board, click Upload again, and let go when you see `Writing at 0x…` |
+   | `Could not open port` / `No serial port found` | Close any open Serial Monitor. Check the cable and driver (Part 2). |
+   | `Missing firmware/include/bridge_config.h` | The file in Part 5 isn't named exactly `bridge_config.h` or isn't in the `include` folder |
+
+5. Click the **plug icon (Serial Monitor)** in the bottom bar, then press the
+   **EN** or **RST** button on the board to restart it. You should see something like:
+
+   ```
+   [+0s] Lepro bridge 1.0.0 starting (type help for commands)
+   [+0s] no bulb paired yet - open the web page and press Find bulbs
+   [21:03:05] Wi-Fi connected: MyHomeWifi  ->  http://lepro-bridge.local  or  http://192.168.1.40
+   [21:03:07] MQTT: connected as lepro-bridge-a1b2c3
+   ```
+
+   **Write down the IP address** (`192.168.1.40` in this example).
+
+   | If you see | It means |
+   |---|---|
+   | `Still not connected to Wi-Fi …` and no `Wi-Fi connected` line | Wrong Wi-Fi name or password, or a 5 GHz-only network. Fix Part 5 and upload again. |
+   | `MQTT: connect failed (state 4)` or `(state 5)` | Wrong MQTT username/password, or the login lacks Publish and Subscribe permission |
+   | `MQTT: connect failed (state -2)` | Wrong `MQTT_HOST`, or the port isn't 8883 |
+   | Nothing at all in the monitor | Press EN/RST. On an S3/C3 board, try the `-usb` environment from Part 1. |
+
+---
+
+## Part 7: Place and power the ESP32 (the only "wiring")
+
+1. Unplug the ESP32 from the computer.
+2. Plug it into a **USB phone charger** near the bulb: the same room, ideally
+   within about 5 m. Don't put it inside a metal box.
+3. Leave the lamp's **wall switch ON** permanently. A smart bulb switched off at
+   the wall can't receive anything. Use the app to turn it on and off instead.
+4. The ESP32 starts by itself and connects within about 10 seconds. Pairing and
+   schedules are saved and survive power cuts.
+
+---
+
+## Part 8: Pair the bulb (once)
+
+1. **Close the Lepro app completely** on every phone in the house (swipe it
+   away). The bulb accepts only one Bluetooth connection at a time.
+2. On your phone, connected to your **home Wi-Fi**, open **`http://lepro-bridge.local`**.
+   If that doesn't load, use `http://` plus the IP from Part 6, e.g. `http://192.168.1.40`.
+   You'll see the Lamp page with **"Not paired"** at the top.
+3. Scroll down to **Bulb & bridge** and tap **Find bulbs**. Wait about 8 seconds.
+4. A list appears. Your bulb is usually at the top with a **LEPRO?** tag; its
+   name often starts with **LP**. If there are several, choose the one with the
+   strongest signal (the number closest to 0, e.g. `-45 dBm`).
+5. Tap **Pair** next to it and wait about 15 seconds. Then:
+   - **"Paired! You can control the light now."** Go to step 6.
+   - **"Pairing failed: … already paired"**: put the bulb in pairing mode by
+     switching it **off and on at the wall 4 times**, about 2 seconds each time,
+     until it **blinks**. Then straight away tap **Find bulbs** and **Pair** again.
+     - If it is still refused: in the Lepro app, delete or remove the bulb (this
+       resets it). Do the 4× off/on again, then pair from the bridge.
+   - **"did not answer the Lepro hello"** or **"Lepro service was not found"**:
+     your bulb may speak a different protocol. Tap **Advanced → Diagnose
+     Bluetooth**, wait 10 seconds, tap **Show log**, copy everything in the log
+     box and send it to me.
+6. Tap the **big round bulb**: the light should switch. Try the **Brightness**
+   and **Warmth** sliders and a colour.
+   - If warm and cool are swapped: set `#define CT_INVERT 1` in
+     `bridge_config.h` and upload again (Part 6). Pairing is kept.
+
+---
+
+## Part 9: Put the app online (control from anywhere)
+
+Your repo is public, so GitHub Pages hosts the app for free.
+
+1. On your computer, open <https://github.com/jeryybob9-dot/Lightbulb> and click
+   **Settings**, then **Pages** in the left sidebar.
+2. Under **Build and deployment**:
+   - **Source**: *Deploy from a branch*
+   - **Branch**: `claude/affectionate-euler-l5nr93`, folder **`/docs`**
+   - Click **Save**.
+3. Wait 1–2 minutes and refresh. It says **"Your site is live at
+   https://jeryybob9-dot.github.io/Lightbulb/"**.
+4. On your phone, open **https://jeryybob9-dot.github.io/Lightbulb/**. A
+   **Connection** box appears. Fill in:
+   - **Broker WebSocket URL**: `wss://` + your cluster URL + `:8884/mqtt`,
+     e.g. `wss://1a2b3c4d5e6f7a8b.s1.eu.hivemq.cloud:8884/mqtt`
+   - **Username**: `phone`
+   - **Password**: the phone password from Part 4
+   - **Topic**: `lepro/bulb1`
+   - Tap **Connect**. The top right turns green and says **Remote**.
+5. Add it to your home screen:
+   - **iPhone (Safari)**: Share button → **Add to Home Screen**
+   - **Android (Chrome)**: **⋮** menu → **Add to Home screen** / **Install app**
+6. **Test it away from home**: turn off Wi-Fi on the phone, use mobile data,
+   open the app and switch the light.
+
+From now on, use this home-screen app everywhere, at home too.
+`http://lepro-bridge.local` is only needed for pairing and troubleshooting.
+
+---
+
+## Part 10: Set up your schedules
+
+In the app, go to **Schedules → + Add**. Some examples:
+
+| Name | Time | Days | Action | Settings | Fade |
+|---|---|---|---|---|---|
+| Wake up | 07:00 | M T W T F | **Turn on** | ✔ brightness 100, ✔ warmth 4000 | 15 minutes |
+| Evening | 21:00 | all | **Dim** | ✔ brightness 40, ✔ warmth 2700 | 30 minutes |
+| Lights out | 23:30 | all | **Turn off** | — | 10 minutes |
+
+- **Turn on** with a fade starts at 1% and brightens slowly, like a sunrise.
+- **Turn off** with a fade dims down, then switches off.
+- **Dim** only changes a light that is already on; it never switches it on.
+- The switch next to each schedule turns it off temporarily. Tap a schedule to
+  edit or delete it.
+
+Then check two things:
+
+- Under the Schedules title you should see **"Next: Mon 07:00 – Wake up"** (or similar).
+- Under **Bulb & bridge → Clock**, the time should be your correct local time.
+  If it's wrong, fix `TIMEZONE` in Part 5 and upload again.
+
+The schedules live on the ESP32, so they run with your phone off.
+
+---
+
+## Good to know
+
+- **Keep the wall switch on.** Use the app (or schedules) to switch the light.
+- **First tap after a quiet spell takes a few seconds**, because the bridge
+  reconnects to the bulb. It lets go after 60 seconds so the Lepro app can still
+  connect. For faster response, set `BULB_KEEP_CONNECTED 1` (the Lepro app then
+  can't connect).
+- **Updating the firmware later**: plug into the computer and click Upload again.
+  Pairing and schedules are kept.
+- **Something not working?** Open the home page (`http://lepro-bridge.local`) →
+  **Bulb & bridge → Show log**, or use the Serial Monitor, and send me what it says.
