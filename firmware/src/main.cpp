@@ -1,0 +1,183 @@
+// Lepro bulb bridge: ESP32 <-Bluetooth-> Lepro light, with a local web page,
+// remote control over MQTT and on-device schedules.
+#include <Arduino.h>
+#include <ArduinoOTA.h>
+#include <ESPmDNS.h>
+#include <WiFi.h>
+
+#include "api.h"
+#include "app_config.h"
+#include "light.h"
+#include "log.h"
+#include "mqtt_link.h"
+#include "scheduler.h"
+#include "web.h"
+
+static bool gNetworkStarted = false;
+static uint32_t gWifiLostMs = 0;
+static String gSerialLine;
+
+static void startNetworkServices() {
+  LOG("Wi-Fi connected: %s  ->  http://%s.local  or  http://%s", WiFi.SSID().c_str(), DEVICE_NAME,
+      WiFi.localIP().toString().c_str());
+  ArduinoOTA.setHostname(DEVICE_NAME);
+  if (strlen(OTA_PASSWORD)) ArduinoOTA.setPassword(OTA_PASSWORD);
+  ArduinoOTA.onStart([] { LOG("OTA update starting"); });
+  ArduinoOTA.onError([](ota_error_t e) { LOG("OTA error %u", e); });
+  ArduinoOTA.begin();  // also starts mDNS with DEVICE_NAME
+  MDNS.addService("http", "tcp", 80);
+}
+
+static void maintainWifi() {
+  if (WiFi.status() == WL_CONNECTED) {
+    gWifiLostMs = 0;
+    if (!gNetworkStarted) {
+      gNetworkStarted = true;
+      startNetworkServices();
+    }
+    return;
+  }
+  if (gWifiLostMs == 0) {
+    gWifiLostMs = millis();
+    if (gNetworkStarted) LOG("Wi-Fi lost, reconnecting...");
+  }
+  // Schedules keep running offline; only reboot after a long outage.
+  if (millis() - gWifiLostMs > 10UL * 60UL * 1000UL) {
+    LOG("Wi-Fi down for 10 minutes - restarting");
+    delay(200);
+    ESP.restart();
+  }
+}
+
+static void printHelp() {
+  Serial.println(F(
+      "Commands:\n"
+      "  status                  bridge + light status\n"
+      "  on | off | toggle       switch the light\n"
+      "  bri <1-100>             brightness in %\n"
+      "  ct <kelvin>             white colour temperature (e.g. 2700)\n"
+      "  rgb <r> <g> <b>         colour\n"
+      "  fade <bri> <seconds>    fade to a brightness\n"
+      "  scan                    look for Bluetooth devices\n"
+      "  pair <address>          pair with a bulb in pairing mode\n"
+      "  forget                  forget the paired bulb\n"
+      "  reconnect | refresh     reconnect / read the bulb state\n"
+      "  diag [address]          print a device's Bluetooth services\n"
+      "  import <json>           load keys exported by lepro-local\n"
+      "  sched                   print schedules\n"
+      "  sched <json>            replace schedules\n"
+      "  log                     print recent log\n"
+      "  reboot"));
+}
+
+static void runCommandJson(const String& json) {
+  String err;
+  if (!api::command(json.c_str(), "serial", err)) Serial.printf("error: %s\n", err.c_str());
+}
+
+static void runActionJson(const String& json) {
+  String err;
+  if (!api::action(json.c_str(), err)) Serial.printf("error: %s\n", err.c_str());
+}
+
+static void handleSerialLine(String line) {
+  line.trim();
+  if (line.length() == 0) return;
+  int sp = line.indexOf(' ');
+  String cmd = sp < 0 ? line : line.substring(0, sp);
+  String arg = sp < 0 ? String() : line.substring(sp + 1);
+  arg.trim();
+  cmd.toLowerCase();
+
+  if (cmd == "help" || cmd == "?") {
+    printHelp();
+  } else if (cmd == "status") {
+    Serial.println(api::stateJson());
+    Serial.println(api::infoJson());
+  } else if (cmd == "on" || cmd == "off" || cmd == "toggle") {
+    String s = cmd;
+    s.toUpperCase();
+    runCommandJson("{\"state\":\"" + s + "\"}");
+  } else if (cmd == "bri") {
+    runCommandJson("{\"brightness\":" + String(arg.toInt()) + "}");
+  } else if (cmd == "ct") {
+    runCommandJson("{\"color_temp\":" + String(arg.toInt()) + "}");
+  } else if (cmd == "rgb") {
+    int r = 0, g = 0, b = 0;
+    sscanf(arg.c_str(), "%d %d %d", &r, &g, &b);
+    runCommandJson("{\"color\":{\"r\":" + String(r) + ",\"g\":" + String(g) + ",\"b\":" + String(b) + "}}");
+  } else if (cmd == "fade") {
+    int bri = 0, secs = 0;
+    sscanf(arg.c_str(), "%d %d", &bri, &secs);
+    runCommandJson("{\"brightness\":" + String(bri) + ",\"transition\":" + String(secs) + "}");
+  } else if (cmd == "scan" || cmd == "forget" || cmd == "reconnect" || cmd == "refresh" ||
+             cmd == "reboot") {
+    runActionJson("{\"action\":\"" + cmd + "\"}");
+  } else if (cmd == "pair") {
+    runActionJson("{\"action\":\"pair\",\"address\":\"" + arg + "\"}");
+  } else if (cmd == "diag") {
+    runActionJson("{\"action\":\"diagnose\",\"address\":\"" + arg + "\"}");
+  } else if (cmd == "import") {
+    String err;
+    if (!light.requestImport(arg, err)) Serial.printf("error: %s\n", err.c_str());
+  } else if (cmd == "sched") {
+    if (arg.length()) {
+      String err;
+      if (!scheduler.fromJson(arg, err)) Serial.printf("error: %s\n", err.c_str());
+    }
+    Serial.println(scheduler.toJson());
+    Serial.printf("next: %s\n", scheduler.nextEventText().c_str());
+  } else if (cmd == "log") {
+    Serial.print(logDump());
+  } else {
+    Serial.println("unknown command - type help");
+  }
+}
+
+static void pollSerial() {
+  while (Serial.available()) {
+    char c = (char)Serial.read();
+    if (c == '\n' || c == '\r') {
+      if (gSerialLine.length()) handleSerialLine(gSerialLine);
+      gSerialLine = "";
+    } else if (gSerialLine.length() < 600) {
+      gSerialLine += c;
+    }
+  }
+}
+
+void setup() {
+  Serial.begin(115200);
+  delay(300);
+  logInit();
+  LOG("Lepro bridge %s starting (type help for commands)", FW_VERSION);
+
+  WiFi.mode(WIFI_STA);
+  WiFi.setHostname(DEVICE_NAME);
+  WiFi.setAutoReconnect(true);
+  if (strlen(WIFI_SSID) == 0 || strcmp(WIFI_SSID, "your-wifi-name") == 0) {
+    LOG("Wi-Fi is not configured: copy include/bridge_config.example.h to include/bridge_config.h");
+  }
+  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  configTzTime(TIMEZONE, NTP_SERVER_1, NTP_SERVER_2);
+
+  light.begin();
+  scheduler.begin();
+  webBegin();
+  mqttLink.begin();
+}
+
+void loop() {
+  maintainWifi();
+  if (gNetworkStarted) ArduinoOTA.handle();
+  webLoop();
+  mqttLink.loop();
+  scheduler.loop();
+  pollSerial();
+  if (api::rebootRequested) {
+    LOG("rebooting");
+    delay(500);
+    ESP.restart();
+  }
+  delay(2);
+}

@@ -1,0 +1,9 @@
+# Your Wi-Fi / MQTT passwords
+firmware/include/bridge_config.h
+
+# Build output
+firmware/.pio/
+firmware/.vscode/
+firmware/src/web_page.h
+
+.DS_Store

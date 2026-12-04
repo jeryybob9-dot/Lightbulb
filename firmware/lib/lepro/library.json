@@ -1,0 +1,7 @@
+{
+  "name": "lepro",
+  "version": "1.0.0",
+  "description": "Lepro BLE light protocol: AES session crypto, framing, pairing and control session",
+  "frameworks": "*",
+  "platforms": "*"
+}

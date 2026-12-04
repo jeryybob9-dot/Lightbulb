@@ -1,0 +1,752 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#110f0d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Lamp</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='26' r='18' fill='%23ffb347'/%3E%3Crect x='24' y='46' width='16' height='10' rx='3' fill='%23a39a90'/%3E%3C/svg%3E">
+<style>
+:root{
+  --bg:#110f0d; --surface:#1b1815; --surface2:#24201c; --line:#2f2a25;
+  --text:#f4eee7; --muted:#a69c91; --faint:#6f665d;
+  --accent:#ffb347; --accent-ink:#2a1a05; --danger:#ff6b5b; --ok:#7bd88f;
+  --glow: 255,179,71; --glow-a:0;
+  --radius:18px;
+  color-scheme: dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);
+  font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  -webkit-tap-highlight-color:transparent}
+body{padding:env(safe-area-inset-top) 0 calc(24px + env(safe-area-inset-bottom))}
+body::before{content:"";position:fixed;inset:-20vh -20vw auto;height:70vh;pointer-events:none;z-index:-1;
+  background:radial-gradient(closest-side,rgba(var(--glow),calc(var(--glow-a)*.35)),transparent);transition:background .6s}
+main{max-width:520px;margin:0 auto;padding:0 16px}
+header{display:flex;align-items:center;gap:12px;padding:14px 2px 6px}
+header h1{font-size:20px;margin:0;font-weight:650;letter-spacing:.2px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pill{display:inline-flex;align-items:center;gap:7px;font-size:13px;color:var(--muted);background:var(--surface);
+  border:1px solid var(--line);padding:5px 10px;border-radius:99px;white-space:nowrap}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--faint);flex:none}
+.dot.ok{background:var(--ok);box-shadow:0 0 8px var(--ok)} .dot.warn{background:var(--accent)} .dot.bad{background:var(--danger)}
+.iconbtn{width:40px;height:40px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:var(--text);
+  display:grid;place-items:center;cursor:pointer;flex:none}
+.iconbtn svg{width:20px;height:20px}
+section.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin:14px 0}
+.hero{display:flex;flex-direction:column;align-items:center;padding:26px 16px 20px}
+#bulb{width:172px;height:172px;border-radius:50%;border:1px solid var(--line);cursor:pointer;position:relative;
+  background:radial-gradient(circle at 50% 42%,#2b2622,#171411 70%);transition:box-shadow .5s,background .5s,transform .15s;
+  display:grid;place-items:center;color:var(--muted)}
+#bulb:active{transform:scale(.97)}
+#bulb.on{color:rgba(0,0,0,.55);border-color:transparent;
+  background:radial-gradient(circle at 50% 40%,rgba(var(--glow),1) 0%,rgba(var(--glow),.85) 38%,rgba(var(--glow),.35) 70%,rgba(var(--glow),.15) 100%);
+  box-shadow:0 0 calc(30px + 70px*var(--glow-a)) calc(4px + 22px*var(--glow-a)) rgba(var(--glow),calc(.25 + .45*var(--glow-a)))}
+#bulb svg{width:54px;height:54px}
+#stateText{font-size:24px;font-weight:650;margin-top:20px}
+#subText{color:var(--muted);font-size:14px;margin-top:4px;min-height:20px;text-align:center}
+.row{display:flex;align-items:center;gap:12px;margin:10px 0}
+.row .lbl{width:84px;color:var(--muted);font-size:14px;flex:none}
+.row .val{width:58px;text-align:right;font-variant-numeric:tabular-nums;font-size:14px;flex:none}
+input[type=range]{-webkit-appearance:none;appearance:none;flex:1;height:30px;background:transparent;margin:0;--pct:50%;--track:linear-gradient(90deg,var(--accent) var(--pct),var(--surface2) var(--pct))}
+input[type=range]::-webkit-slider-runnable-track{height:10px;border-radius:99px;background:var(--track);border:1px solid var(--line)}
+input[type=range]::-moz-range-track{height:10px;border-radius:99px;background:var(--track);border:1px solid var(--line)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:26px;border-radius:50%;background:#fff;margin-top:-9px;box-shadow:0 1px 6px rgba(0,0,0,.5)}
+input[type=range]::-moz-range-thumb{width:26px;height:26px;border-radius:50%;background:#fff;border:0;box-shadow:0 1px 6px rgba(0,0,0,.5)}
+#ct,#sCt{--track:linear-gradient(90deg,#ffa449,#ffd6a5 45%,#f3f4ff 75%,#cfe0ff)}
+input[type=range]:disabled{opacity:.35}
+.swatches{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+.sw{width:38px;height:38px;border-radius:50%;border:2px solid var(--line);cursor:pointer;padding:0;position:relative}
+.sw.sel{outline:2px solid var(--text);outline-offset:2px}
+.sw input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.chip{border:1px solid var(--line);background:var(--surface2);color:var(--text);border-radius:99px;padding:8px 14px;font-size:14px;cursor:pointer}
+.chip.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
+h2{font-size:16px;margin:0;font-weight:650}
+.sechead{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.muted{color:var(--muted);font-size:14px}
+.small{font-size:13px}
+.btn{border:1px solid var(--line);background:var(--surface2);color:var(--text);border-radius:12px;padding:10px 14px;font-size:15px;cursor:pointer;font-weight:550}
+.btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.btn.danger{color:var(--danger)}
+.btn:disabled{opacity:.5}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.sched{display:flex;align-items:center;gap:14px;padding:12px 0;border-top:1px solid var(--line);cursor:pointer}
+.sched:first-of-type{border-top:0}
+.sched .time{font-size:26px;font-weight:650;font-variant-numeric:tabular-nums;width:86px;flex:none}
+.sched .what{flex:1;min-width:0}
+.sched .what b{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sched.disabled .time,.sched.disabled .what{opacity:.45}
+.switch{position:relative;width:48px;height:28px;flex:none}
+.switch input{opacity:0;width:0;height:0}
+.switch span{position:absolute;inset:0;border-radius:99px;background:var(--surface2);border:1px solid var(--line);transition:.2s}
+.switch span::after{content:"";position:absolute;width:22px;height:22px;left:2px;top:2px;border-radius:50%;background:#cfc6bc;transition:.2s}
+.switch input:checked+span{background:var(--accent);border-color:var(--accent)}
+.switch input:checked+span::after{transform:translateX(20px);background:#fff}
+.empty{color:var(--muted);font-size:14px;padding:12px 0 4px}
+details summary{cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between}
+details summary::-webkit-details-marker{display:none}
+details summary::after{content:"";width:9px;height:9px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(45deg);margin-right:4px;transition:.2s}
+details[open] summary::after{transform:rotate(-135deg)}
+.kv{display:grid;grid-template-columns:110px 1fr;gap:6px 10px;margin-top:14px;font-size:14px}
+.kv div:nth-child(odd){color:var(--muted)}
+.kv div{overflow-wrap:anywhere}
+.notice{margin-top:12px;padding:10px 12px;border-radius:12px;font-size:14px;background:var(--surface2);border:1px solid var(--line)}
+.notice.err{border-color:rgba(255,107,91,.5);color:#ffb4aa}
+.scanitem{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+.scanitem .a{flex:1;min-width:0;font-size:14px}
+.scanitem .a code{color:var(--muted);font-size:12px}
+.tag{font-size:11px;background:var(--accent);color:var(--accent-ink);padding:2px 7px;border-radius:99px;font-weight:700;margin-left:6px}
+pre{background:#0b0a09;border:1px solid var(--line);border-radius:12px;padding:10px;font-size:11.5px;line-height:1.45;max-height:340px;overflow:auto;white-space:pre-wrap;word-break:break-all}
+textarea,input[type=text],input[type=password],input[type=url],input[type=time],select{width:100%;background:var(--surface2);color:var(--text);border:1px solid var(--line);border-radius:12px;padding:11px 12px;font:inherit}
+input[type=time]{font-size:22px;font-weight:600;text-align:center}
+label.f{display:block;margin:12px 0 6px;color:var(--muted);font-size:14px}
+dialog{border:1px solid var(--line);background:var(--surface);color:var(--text);border-radius:22px;padding:18px;width:min(520px,calc(100vw - 20px));max-height:calc(100dvh - 30px);overflow:auto}
+dialog::backdrop{background:rgba(0,0,0,.6);backdrop-filter:blur(3px)}
+dialog h3{margin:0 0 6px;font-size:18px}
+.days{display:flex;gap:6px;justify-content:space-between}
+.days button{flex:1;aspect-ratio:1;max-width:44px;border-radius:50%;border:1px solid var(--line);background:var(--surface2);color:var(--text);font-weight:600;cursor:pointer;padding:0}
+.days button.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.seg{display:flex;background:var(--surface2);border:1px solid var(--line);border-radius:12px;padding:3px}
+.seg button{flex:1;border:0;background:transparent;color:var(--muted);padding:9px 4px;border-radius:9px;font-weight:600;cursor:pointer;font-size:14px}
+.seg button.on{background:var(--text);color:var(--bg)}
+.check{display:flex;align-items:center;gap:10px;margin:14px 0 2px;font-size:15px}
+.check input{width:20px;height:20px;accent-color:var(--accent)}
+.dlgbtns{display:flex;gap:8px;margin-top:18px}
+.dlgbtns .grow{flex:1}
+#toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(140%);background:#2c2723;border:1px solid var(--line);
+  color:var(--text);padding:11px 16px;border-radius:14px;font-size:14px;max-width:calc(100vw - 32px);transition:transform .25s,opacity .25s;z-index:10;box-shadow:0 8px 30px rgba(0,0,0,.5);opacity:0;pointer-events:none}
+#toast.show{transform:translateX(-50%) translateY(0);opacity:1}
+#toast.err{border-color:rgba(255,107,91,.6)}
+.hidden{display:none!important}
+.spin{display:inline-block;width:10px;height:10px;border:2px solid var(--muted);border-top-color:transparent;border-radius:50%;animation:sp 1s linear infinite;vertical-align:-1px;margin-right:6px}
+@keyframes sp{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1 id="title">Lamp</h1>
+    <span class="pill" id="connPill"><span class="dot" id="connDot"></span><span id="connText">Connecting…</span></span>
+    <button class="iconbtn" id="settingsBtn" aria-label="Connection settings">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+    </button>
+  </header>
+
+  <section class="card hero">
+    <button id="bulb" aria-label="Switch the light on or off">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v3"/><path d="M18.4 5.6l-2.1 2.1"/><path d="M5.6 5.6l2.1 2.1"/><path d="M9 18h6"/><path d="M10 21h4"/><path d="M12 8a5 5 0 0 0-3 9h6a5 5 0 0 0-3-9z"/></svg>
+    </button>
+    <div id="stateText">—</div>
+    <div id="subText"></div>
+  </section>
+
+  <section class="card" id="controls">
+    <div class="row"><span class="lbl">Brightness</span><input type="range" id="bri" min="1" max="100" value="100"><span class="val" id="briVal">100%</span></div>
+    <div class="row"><span class="lbl">Warmth</span><input type="range" id="ct" min="2700" max="6500" step="50" value="2700"><span class="val" id="ctVal">2700K</span></div>
+    <div class="swatches" id="swatches"></div>
+    <div class="chips" id="scenes"></div>
+  </section>
+
+  <section class="card">
+    <div class="sechead"><h2>Schedules</h2><button class="btn primary" id="addSched">+ Add</button></div>
+    <div class="muted small" id="nextEvent" style="margin-top:6px"></div>
+    <div id="schedList"></div>
+  </section>
+
+  <section class="card">
+    <details id="bridgeDetails">
+      <summary><h2>Bulb &amp; bridge</h2></summary>
+      <div id="bridgeNotice"></div>
+      <div class="kv" id="kv"></div>
+      <div class="btns">
+        <button class="btn" data-action="scan">Find bulbs</button>
+        <button class="btn" data-action="reconnect">Reconnect</button>
+        <button class="btn" data-action="refresh">Read state</button>
+        <button class="btn" id="logBtn">Show log</button>
+      </div>
+      <div id="scanBox" class="hidden">
+        <p class="muted small" style="margin:14px 0 4px">To pair: switch the bulb <b>off and on 4 times</b> (about 2&nbsp;s apart) until it blinks, then tap <b>Pair</b> next to it. Keep the bulb near the ESP32.</p>
+        <div id="scanList"></div>
+      </div>
+      <pre id="logBox" class="hidden"></pre>
+      <details style="margin-top:14px">
+        <summary class="muted small">Advanced</summary>
+        <div class="btns">
+          <button class="btn" data-action="diagnose">Diagnose Bluetooth</button>
+          <button class="btn danger" data-action="forget">Forget bulb</button>
+          <button class="btn danger" data-action="reboot">Restart bridge</button>
+        </div>
+        <label class="f" for="importText">Import keys from lepro-local (<code>~/.lepro/&lt;mac&gt;.json</code>)</label>
+        <textarea id="importText" rows="4" placeholder='{"mac":"AA:BB:…","tokens":{"hs":"…","auth_16":"…","auth_32":"…"}}'></textarea>
+        <div class="btns"><button class="btn" id="importBtn">Import keys</button></div>
+      </details>
+    </details>
+  </section>
+</main>
+
+<dialog id="schedDlg">
+  <h3 id="schedDlgTitle">New schedule</h3>
+  <label class="f" for="sName">Name</label>
+  <input type="text" id="sName" maxlength="40" placeholder="e.g. Wake up">
+  <label class="f" for="sTime">Time</label>
+  <input type="time" id="sTime" value="07:00" required>
+  <label class="f">Days</label>
+  <div class="days" id="sDays"></div>
+  <label class="f">Action</label>
+  <div class="seg" id="sAction">
+    <button data-v="on" class="on">Turn on</button><button data-v="off">Turn off</button><button data-v="dim">Dim</button>
+  </div>
+  <p class="muted small" id="sActionHelp" style="margin:8px 2px 0"></p>
+  <div id="sLevels">
+    <label class="check"><input type="checkbox" id="sBriOn"> Set brightness</label>
+    <div class="row"><input type="range" id="sBri" min="1" max="100" value="100"><span class="val" id="sBriVal">100%</span></div>
+    <label class="check"><input type="checkbox" id="sCtOn"> Set warmth</label>
+    <div class="row"><input type="range" id="sCt" min="2700" max="6500" step="50" value="2700"><span class="val" id="sCtVal">2700K</span></div>
+  </div>
+  <label class="f" for="sFade">Fade</label>
+  <select id="sFade">
+    <option value="0">Instant</option><option value="1">1 minute</option><option value="2">2 minutes</option>
+    <option value="5">5 minutes</option><option value="10">10 minutes</option><option value="15">15 minutes</option>
+    <option value="20">20 minutes</option><option value="30">30 minutes</option><option value="45">45 minutes</option>
+    <option value="60">1 hour</option><option value="90">1.5 hours</option><option value="120">2 hours</option>
+  </select>
+  <label class="check"><input type="checkbox" id="sEnabled" checked> Enabled</label>
+  <div class="dlgbtns">
+    <button class="btn danger" id="sDelete">Delete</button>
+    <span class="grow"></span>
+    <button class="btn" id="sCancel">Cancel</button>
+    <button class="btn primary" id="sSave">Save</button>
+  </div>
+</dialog>
+
+<dialog id="setDlg">
+  <h3>Connection</h3>
+  <p class="muted small" id="setIntro"></p>
+  <div id="remoteFields">
+    <label class="f" for="cUrl">Broker WebSocket URL</label>
+    <input type="url" id="cUrl" placeholder="wss://xxxxxxxx.s1.eu.hivemq.cloud:8884/mqtt" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <label class="f" for="cUser">Username</label>
+    <input type="text" id="cUser" autocomplete="username" autocapitalize="off" spellcheck="false">
+    <label class="f" for="cPass">Password</label>
+    <input type="password" id="cPass" autocomplete="current-password">
+    <label class="f" for="cTopic">Topic (MQTT_BASE_TOPIC)</label>
+    <input type="text" id="cTopic" value="lepro/bulb1" autocapitalize="off" spellcheck="false">
+    <p class="muted small">Saved only in this browser on this phone.</p>
+  </div>
+  <div class="dlgbtns">
+    <button class="btn" id="cLocal">Use local mode</button>
+    <span class="grow"></span>
+    <button class="btn" id="cCancel">Close</button>
+    <button class="btn primary" id="cSave">Connect</button>
+  </div>
+</dialog>
+
+<div id="toast"></div>
+
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+const MQTT_JS = "https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js";
+const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
+const DAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const DAY_LETTER = ["S", "M", "T", "W", "T", "F", "S"];
+const SWATCHES = [
+  { name: "Warm white", white: true, kelvin: 2700, css: "#ffb46b" },
+  { name: "Daylight", white: true, kelvin: 5000, css: "#fff3e4" },
+  { name: "Red", rgb: [255, 0, 0] }, { name: "Orange", rgb: [255, 110, 0] },
+  { name: "Yellow", rgb: [255, 210, 0] }, { name: "Green", rgb: [0, 220, 60] },
+  { name: "Cyan", rgb: [0, 220, 255] }, { name: "Blue", rgb: [20, 60, 255] },
+  { name: "Purple", rgb: [150, 40, 255] }, { name: "Pink", rgb: [255, 60, 160] },
+];
+const SCENES = [
+  { name: "Night", cmd: { state: "ON", brightness: 5, color_temp: 2700 } },
+  { name: "Relax", cmd: { state: "ON", brightness: 40, color_temp: 2700 } },
+  { name: "Read", cmd: { state: "ON", brightness: 85, color_temp: 4000 } },
+  { name: "Bright", cmd: { state: "ON", brightness: 100, color_temp: 5000 } },
+];
+
+const app = {
+  light: null, info: null, schedules: [], online: false, bridgeOnline: true,
+  ctMin: 2700, ctMax: 6500, lastInput: 0, lastError: "", lastMessage: "",
+};
+let transport = null;
+
+// ------------------------------------------------------------------ utils
+function toast(msg, err) {
+  const t = $("#toast");
+  t.textContent = msg;
+  t.className = "show" + (err ? " err" : "");
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => (t.className = ""), err ? 5000 : 2600);
+}
+function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+function kelvinToRgb(k) {
+  const t = k / 100; let r, g, b;
+  if (t <= 66) { r = 255; g = 99.47 * Math.log(t) - 161.12; b = t <= 19 ? 0 : 138.52 * Math.log(t - 10) - 305.04; }
+  else { r = 329.7 * Math.pow(t - 60, -0.1332); g = 288.12 * Math.pow(t - 60, -0.0755); b = 255; }
+  return [clamp(r, 0, 255), clamp(g, 0, 255), clamp(b, 0, 255)].map(Math.round);
+}
+function hexToRgb(h) { const v = parseInt(h.slice(1), 16); return [(v >> 16) & 255, (v >> 8) & 255, v & 255]; }
+function rgbToHex(r, g, b) { return "#" + [r, g, b].map((x) => x.toString(16).padStart(2, "0")).join(""); }
+function setRangeFill(el) {
+  const pct = ((el.value - el.min) / (el.max - el.min)) * 100;
+  el.style.setProperty("--pct", pct + "%");
+}
+function el(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === "class") e.className = v; else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (k === "html") e.innerHTML = v; else e.setAttribute(k, v);
+  }
+  for (const kid of kids) if (kid != null) e.append(kid);
+  return e;
+}
+function throttle(fn, ms) {
+  let last = 0, timer = null, pending = null;
+  return (...args) => {
+    pending = args;
+    const run = () => { last = Date.now(); timer = null; fn(...pending); };
+    const wait = ms - (Date.now() - last);
+    if (wait <= 0) run(); else if (!timer) timer = setTimeout(run, wait);
+  };
+}
+function daysText(days) {
+  const set = new Set(days);
+  if (set.size === 7) return "Every day";
+  if (set.size === 5 && [1, 2, 3, 4, 5].every((d) => set.has(d))) return "Weekdays";
+  if (set.size === 2 && set.has(0) && set.has(6)) return "Weekends";
+  return DAY_ORDER.filter((d) => set.has(d)).map((d) => DAY_SHORT[d]).join(", ");
+}
+function actionTitle(s) {
+  return s.action === "on" ? "Turn on" : s.action === "off" ? "Turn off" : "Dim (if on)";
+}
+function actionDetails(s) {
+  const parts = [];
+  if (s.action !== "off") {
+    if (s.brightness) parts.push(s.brightness + "%");
+    if (s.color_temp) parts.push(s.color_temp + "K");
+  }
+  if (s.fade) parts.push("fade " + (s.fade >= 60 && s.fade % 60 === 0 ? s.fade / 60 + " h" : s.fade + " min"));
+  return parts.join(" · ");
+}
+
+// ------------------------------------------------------------- transports
+class LocalTransport {
+  constructor(handlers) { this.h = handlers; this.label = "Local"; }
+  async api(path, body) {
+    const opt = body === undefined ? { cache: "no-store" } :
+      { method: "POST", body: JSON.stringify(body), headers: { "Content-Type": "application/json" } };
+    const r = await fetch(path, opt);
+    const text = await r.text();
+    let data = null;
+    try { data = JSON.parse(text); } catch (e) { data = text; }
+    if (!r.ok) throw new Error((data && data.error) || r.statusText);
+    return data;
+  }
+  async start() {
+    const loop = async () => {
+      try {
+        this.h.state(await this.api("api/state"));
+        this.h.conn(true, true);
+      } catch (e) { this.h.conn(false, false); }
+      const pending = app.light && (app.light.pending || app.light.fading || app.light.link === "pairing" || app.light.link === "scanning" || app.light.link === "connecting");
+      setTimeout(loop, pending ? 800 : 2500);
+    };
+    const infoLoop = async () => {
+      try { this.h.info(await this.api("api/info")); } catch (e) {}
+      setTimeout(infoLoop, 4000);
+    };
+    try { this.h.schedules(await this.api("api/schedules")); } catch (e) { toast("Could not load schedules", true); }
+    loop(); infoLoop();
+  }
+  async send(cmd) { await this.api("api/set", cmd); }
+  async action(a) { await this.api("api/action", a); setTimeout(async () => { try { this.h.info(await this.api("api/info")); } catch (e) {} }, 300); }
+  async saveSchedules(list) { this.h.schedules(await this.api("api/schedules", list)); }
+  async log() { return await this.api("api/log"); }
+}
+
+class MqttTransport {
+  constructor(cfg, handlers) { this.cfg = cfg; this.h = handlers; this.label = "Remote"; this.logWaiters = []; this.resultWaiters = []; }
+  loadLib() {
+    if (window.mqtt) return Promise.resolve();
+    return new Promise((res, rej) => {
+      const s = document.createElement("script");
+      s.src = MQTT_JS; s.onload = res; s.onerror = () => rej(new Error("could not load the MQTT library (offline?)"));
+      document.head.append(s);
+    });
+  }
+  async start() {
+    await this.loadLib();
+    const b = this.cfg.topic.replace(/\/+$/, "");
+    this.base = b;
+    this.client = mqtt.connect(this.cfg.url, {
+      username: this.cfg.user || undefined, password: this.cfg.pass || undefined,
+      clientId: "lepro-app-" + Math.random().toString(16).slice(2, 10),
+      clean: true, reconnectPeriod: 4000, connectTimeout: 12000, keepalive: 30,
+    });
+    this.client.on("connect", () => {
+      this.client.subscribe([b + "/state", b + "/info", b + "/schedules", b + "/availability", b + "/result", b + "/log"]);
+      this.h.conn(true, app.bridgeOnline);
+    });
+    this.client.on("close", () => this.h.conn(false, false));
+    this.client.on("offline", () => this.h.conn(false, false));
+    this.client.on("error", (e) => { toast("Broker: " + e.message, true); });
+    this.client.on("message", (topic, payload) => {
+      const text = payload.toString();
+      const sub = topic.slice(b.length + 1);
+      if (sub === "availability") { app.bridgeOnline = text === "online"; this.h.conn(true, app.bridgeOnline); return; }
+      if (sub === "log") { this.logWaiters.splice(0).forEach((f) => f(text)); return; }
+      let data; try { data = JSON.parse(text); } catch (e) { return; }
+      if (sub === "state") this.h.state(data);
+      else if (sub === "info") this.h.info(data);
+      else if (sub === "schedules") this.h.schedules(data);
+      else if (sub === "result") { if (!data.ok) toast(data.error || "Request failed", true); this.resultWaiters.splice(0).forEach((f) => f(data)); }
+    });
+  }
+  publish(sub, obj) {
+    if (!this.client || !this.client.connected) throw new Error("not connected to the broker");
+    this.client.publish(this.base + "/" + sub, JSON.stringify(obj), { qos: 1 });
+  }
+  async send(cmd) { this.publish("set", cmd); }
+  async action(a) { this.publish("action", a); }
+  async saveSchedules(list) {
+    const done = new Promise((res) => { this.resultWaiters.push(res); setTimeout(() => res({ ok: true, timeout: true }), 8000); });
+    this.publish("schedules/set", list);
+    const r = await done;
+    if (r.ok === false) throw new Error(r.error || "rejected");
+    if (r.timeout) toast("Sent – the bridge has not confirmed yet");
+  }
+  async log() {
+    const got = new Promise((res, rej) => { this.logWaiters.push(res); setTimeout(() => rej(new Error("the bridge did not answer")), 10000); });
+    this.publish("action", { action: "log" });
+    return await got;
+  }
+}
+
+// ---------------------------------------------------------------- render
+function renderConn(brokerOk, bridgeOk) {
+  app.online = brokerOk;
+  const dot = $("#connDot"), txt = $("#connText");
+  const mode = transport ? transport.label : "";
+  if (!brokerOk) { dot.className = "dot bad"; txt.textContent = mode === "Remote" ? "Broker offline" : "Bridge offline"; return; }
+  if (!bridgeOk) { dot.className = "dot bad"; txt.textContent = "Bridge offline"; return; }
+  const link = app.light ? app.light.link : "";
+  if (link === "error") { dot.className = "dot warn"; txt.textContent = mode + " · bulb error"; }
+  else if (link === "not paired") { dot.className = "dot warn"; txt.textContent = "Not paired"; }
+  else { dot.className = "dot ok"; txt.textContent = mode; }
+}
+
+function renderLight() {
+  const s = app.light; if (!s) return;
+  const bulb = $("#bulb");
+  const rgb = s.color_mode === "rgb" ? [s.color.r, s.color.g, s.color.b] : kelvinToRgb(s.color_temp);
+  const a = s.state === "ON" ? 0.15 + 0.85 * (s.brightness / 100) : 0;
+  document.documentElement.style.setProperty("--glow", rgb.join(","));
+  document.documentElement.style.setProperty("--glow-a", a.toFixed(3));
+  bulb.classList.toggle("on", s.state === "ON");
+  $("#stateText").textContent = s.state === "ON" ? "On · " + s.brightness + "%" : "Off";
+
+  let sub = s.state === "ON" ? (s.color_mode === "rgb" ? "Colour" : s.color_temp + " K white") : "";
+  if (!s.paired) sub = "No bulb paired yet – open Bulb & bridge below";
+  else if (s.fading) sub = (sub ? sub + " · " : "") + "fading…";
+  if (s.pending) sub = '<span class="spin"></span>Sending to the bulb…';
+  $("#subText").innerHTML = sub;
+
+  if (Date.now() - app.lastInput > 2500) {
+    const bri = $("#bri"); bri.value = s.brightness; setRangeFill(bri); $("#briVal").textContent = s.brightness + "%";
+    const ct = $("#ct"); ct.value = s.color_temp; $("#ctVal").textContent = s.color_temp + "K";
+  }
+  document.querySelectorAll(".sw").forEach((b, i) => {
+    const w = SWATCHES[i];
+    let sel = false;
+    if (w && s.state === "ON") {
+      if (w.white) sel = s.color_mode !== "rgb" && Math.abs(s.color_temp - w.kelvin) < 150;
+      else if (w.rgb) sel = s.color_mode === "rgb" && w.rgb[0] === s.color.r && w.rgb[1] === s.color.g && w.rgb[2] === s.color.b;
+    }
+    b.classList.toggle("sel", sel);
+  });
+  if (s.error && s.error !== app.lastError) toast(s.error, true);
+  if (s.message && s.message !== app.lastMessage && app.lastMessage !== "") toast(s.message);
+  app.lastError = s.error; app.lastMessage = s.message || " ";
+  renderConn(app.online, app.bridgeOnline);
+}
+
+function renderSchedules() {
+  const list = $("#schedList"); list.innerHTML = "";
+  const sorted = app.schedules.slice().sort((a, b) => a.time.localeCompare(b.time));
+  if (!sorted.length) list.append(el("div", { class: "empty" }, "No schedules yet. Tap + Add to turn the light on, off or dim it at set times."));
+  for (const s of sorted) {
+    const sw = el("label", { class: "switch", onclick: (e) => e.stopPropagation() },
+      el("input", { type: "checkbox" }), el("span"));
+    const input = sw.querySelector("input");
+    input.checked = s.enabled !== false;
+    input.addEventListener("change", () => {
+      const copy = app.schedules.map((x) => (x.id === s.id ? { ...x, enabled: input.checked } : x));
+      saveSchedules(copy);
+    });
+    list.append(el("div", { class: "sched" + (s.enabled === false ? " disabled" : ""), onclick: () => openSchedule(s) },
+      el("div", { class: "time" }, s.time),
+      el("div", { class: "what" }, el("b", {}, s.name || actionTitle(s)),
+        el("div", { class: "muted small" }, [s.name ? actionTitle(s) : "", actionDetails(s), daysText(s.days)].filter(Boolean).join(" · "))),
+      sw));
+  }
+}
+
+function renderInfo() {
+  const i = app.info; if (!i) return;
+  if (i.ct_min && i.ct_max) {
+    app.ctMin = i.ct_min; app.ctMax = i.ct_max;
+    for (const id of ["#ct", "#sCt"]) { $(id).min = i.ct_min; $(id).max = i.ct_max; }
+  }
+  $("#nextEvent").textContent = i.next ? "Next: " + i.next : (i.time_valid === false ? "Waiting for the bridge to set its clock…" : "");
+  const rows = [
+    ["Bulb", i.paired ? (i.bulb.name ? i.bulb.name + " · " : "") + i.bulb.address.toUpperCase() : "not paired"],
+    ["Bluetooth", i.link + (i.bulb && i.bulb.rssi ? " · " + i.bulb.rssi + " dBm" : "")],
+    ["Wi-Fi", (i.wifi.ssid || "—") + (i.wifi.rssi ? " · " + i.wifi.rssi + " dBm" : "") + (i.wifi.ip ? " · " + i.wifi.ip : "")],
+    ["Remote", i.mqtt_enabled ? (i.mqtt ? "connected · " + i.base_topic : "not connected") : "off (local only)"],
+    ["Clock", i.time ? i.time : "not set yet"],
+    ["Firmware", i.version + " · up " + fmtUptime(i.uptime)],
+  ];
+  const kv = $("#kv"); kv.innerHTML = "";
+  for (const [k, v] of rows) { kv.append(el("div", {}, k), el("div", {}, v)); }
+  const n = $("#bridgeNotice"); n.innerHTML = "";
+  if (i.error) n.append(el("div", { class: "notice err" }, i.error));
+  else if (i.message) n.append(el("div", { class: "notice" }, i.message));
+  if (!i.paired) $("#bridgeDetails").open = true;
+
+  const sl = $("#scanList"); sl.innerHTML = "";
+  if (i.scan && i.scan.length) {
+    $("#scanBox").classList.remove("hidden");
+    for (const d of i.scan) {
+      const name = el("div", {}, d.name || "(no name)"); if (d.lepro) name.append(el("span", { class: "tag" }, "LEPRO?"));
+      sl.append(el("div", { class: "scanitem" },
+        el("div", { class: "a" }, name, el("code", {}, d.address.toUpperCase() + " · " + d.rssi + " dBm")),
+        el("button", { class: "btn" + (d.lepro ? " primary" : ""), onclick: () => doAction({ action: "pair", address: d.address }, "Pairing… keep the bulb in pairing mode") }, "Pair")));
+    }
+  }
+  $("#title").textContent = i.paired && i.bulb.name ? i.bulb.name : "Lamp";
+}
+function fmtUptime(s) {
+  if (s < 3600) return Math.floor(s / 60) + " min";
+  if (s < 86400) return Math.floor(s / 3600) + " h";
+  return Math.floor(s / 86400) + " d";
+}
+
+// ---------------------------------------------------------------- actions
+async function send(cmd, optimistic) {
+  if (app.light && optimistic) { Object.assign(app.light, optimistic, { pending: true }); renderLight(); }
+  try { await transport.send(cmd); } catch (e) { toast("Not sent: " + e.message, true); }
+}
+async function doAction(a, msg) {
+  if (a.action === "forget" && !confirm("Forget the paired bulb? You will need to pair it again.")) return;
+  if (a.action === "reboot" && !confirm("Restart the bridge?")) return;
+  try { await transport.action(a); if (msg) toast(msg); } catch (e) { toast(e.message, true); }
+}
+async function saveSchedules(list) {
+  try { await transport.saveSchedules(list); toast("Schedules saved"); }
+  catch (e) { toast("Not saved: " + e.message, true); }
+}
+
+// --------------------------------------------------------------- controls
+function setupControls() {
+  $("#bulb").addEventListener("click", () => {
+    const on = !(app.light && app.light.state === "ON");
+    send({ state: on ? "ON" : "OFF" }, { state: on ? "ON" : "OFF" });
+  });
+  const bri = $("#bri"), ct = $("#ct");
+  const sendBri = throttle((v) => send({ state: "ON", brightness: v }), 500);
+  bri.addEventListener("input", () => {
+    app.lastInput = Date.now(); setRangeFill(bri); $("#briVal").textContent = bri.value + "%";
+    if (app.light) { app.light.brightness = +bri.value; app.light.state = "ON"; renderLight(); }
+    sendBri(+bri.value);
+  });
+  const sendCt = throttle((v) => send({ color_temp: v }), 500);
+  ct.addEventListener("input", () => {
+    app.lastInput = Date.now(); $("#ctVal").textContent = ct.value + "K";
+    if (app.light) { app.light.color_temp = +ct.value; app.light.color_mode = "color_temp"; app.light.state = "ON"; renderLight(); }
+    sendCt(+ct.value);
+  });
+  setRangeFill(bri);
+
+  const sw = $("#swatches");
+  SWATCHES.forEach((w) => {
+    const b = el("button", { class: "sw", title: w.name, "aria-label": w.name });
+    b.style.background = w.css || rgbToHex(...w.rgb);
+    b.addEventListener("click", () => {
+      app.lastInput = Date.now();
+      if (w.white) send({ state: "ON", color_temp: w.kelvin }, { state: "ON", color_mode: "color_temp", color_temp: w.kelvin });
+      else send({ state: "ON", color: { r: w.rgb[0], g: w.rgb[1], b: w.rgb[2] } }, { state: "ON", color_mode: "rgb", color: { r: w.rgb[0], g: w.rgb[1], b: w.rgb[2] } });
+    });
+    sw.append(b);
+  });
+  const custom = el("label", { class: "sw", title: "Custom colour" });
+  custom.style.background = "conic-gradient(red,yellow,lime,cyan,blue,magenta,red)";
+  const picker = el("input", { type: "color", value: "#ff8800", "aria-label": "Custom colour" });
+  const sendColour = throttle((rgb) => send({ state: "ON", color: { r: rgb[0], g: rgb[1], b: rgb[2] } }), 600);
+  picker.addEventListener("input", () => {
+    app.lastInput = Date.now();
+    const rgb = hexToRgb(picker.value);
+    if (app.light) { Object.assign(app.light, { state: "ON", color_mode: "rgb", color: { r: rgb[0], g: rgb[1], b: rgb[2] } }); renderLight(); }
+    sendColour(rgb);
+  });
+  custom.append(picker); sw.append(custom);
+
+  const sc = $("#scenes");
+  SCENES.forEach((s) => sc.append(el("button", { class: "chip", onclick: () => {
+    app.lastInput = Date.now();
+    send(s.cmd, { state: "ON", brightness: s.cmd.brightness, color_mode: "color_temp", color_temp: s.cmd.color_temp });
+  } }, s.name)));
+
+  document.querySelectorAll("[data-action]").forEach((b) => b.addEventListener("click", () => {
+    const a = b.dataset.action;
+    const msgs = { scan: "Scanning for 6 seconds…", reconnect: "Reconnecting…", refresh: "Reading the bulb…", diagnose: "Diagnosing – then tap Show log", reboot: "Restarting…" };
+    doAction({ action: a }, msgs[a]);
+  }));
+  $("#logBtn").addEventListener("click", async () => {
+    const box = $("#logBox");
+    box.classList.remove("hidden"); box.textContent = "Loading…";
+    try { box.textContent = await transport.log(); box.scrollTop = box.scrollHeight; } catch (e) { box.textContent = "Could not load the log: " + e.message; }
+  });
+  $("#importBtn").addEventListener("click", () => {
+    const text = $("#importText").value.trim();
+    let data; try { data = JSON.parse(text); } catch (e) { toast("That is not valid JSON", true); return; }
+    doAction({ action: "import", data }, "Keys sent to the bridge");
+  });
+}
+
+// ------------------------------------------------------- schedule dialog
+let editing = null;
+function openSchedule(s) {
+  editing = s || null;
+  const d = s || { name: "", time: "07:00", days: [0, 1, 2, 3, 4, 5, 6], action: "on", fade: 0, enabled: true };
+  $("#schedDlgTitle").textContent = s ? "Edit schedule" : "New schedule";
+  $("#sName").value = d.name || "";
+  $("#sTime").value = d.time;
+  const days = $("#sDays"); days.innerHTML = "";
+  DAY_ORDER.forEach((v) => {
+    const b = el("button", { type: "button", "data-v": v, "aria-label": DAY_SHORT[v] }, DAY_LETTER[v]);
+    b.classList.toggle("on", d.days.includes(v));
+    b.addEventListener("click", () => b.classList.toggle("on"));
+    days.append(b);
+  });
+  setSegAction(d.action);
+  $("#sBriOn").checked = !!d.brightness; $("#sBri").value = d.brightness || (d.action === "dim" ? 30 : 100);
+  $("#sCtOn").checked = !!d.color_temp; $("#sCt").value = d.color_temp || 2700;
+  $("#sFade").value = String(d.fade || 0);
+  if (![...$("#sFade").options].some((o) => o.value === String(d.fade || 0))) $("#sFade").append(el("option", { value: d.fade }, d.fade + " minutes"));
+  $("#sFade").value = String(d.fade || 0);
+  $("#sEnabled").checked = d.enabled !== false;
+  $("#sDelete").classList.toggle("hidden", !s);
+  updateDlgLevels();
+  $("#schedDlg").showModal();
+}
+function setSegAction(v) {
+  document.querySelectorAll("#sAction button").forEach((b) => b.classList.toggle("on", b.dataset.v === v));
+  const help = { on: "Switches the light on. With a fade it starts at 1% and brightens slowly – nice for waking up.",
+    off: "Switches the light off. With a fade it dims down first.",
+    dim: "Changes brightness/warmth only if the light is already on – it won't switch it on." };
+  $("#sActionHelp").textContent = help[v];
+  $("#sLevels").classList.toggle("hidden", v === "off");
+  if (v === "dim" && !$("#sBriOn").checked && !$("#sCtOn").checked) { $("#sBriOn").checked = true; $("#sBri").value = 30; }
+  updateDlgLevels();
+}
+function segAction() { const b = document.querySelector("#sAction button.on"); return b ? b.dataset.v : "on"; }
+function updateDlgLevels() {
+  const bri = $("#sBri"), ct = $("#sCt");
+  bri.disabled = !$("#sBriOn").checked; ct.disabled = !$("#sCtOn").checked;
+  setRangeFill(bri);
+  $("#sBriVal").textContent = bri.value + "%"; $("#sCtVal").textContent = ct.value + "K";
+}
+function setupScheduleDialog() {
+  $("#addSched").addEventListener("click", () => openSchedule(null));
+  document.querySelectorAll("#sAction button").forEach((b) => b.addEventListener("click", () => setSegAction(b.dataset.v)));
+  ["#sBri", "#sCt", "#sBriOn", "#sCtOn"].forEach((id) => $(id).addEventListener("input", updateDlgLevels));
+  $("#sCancel").addEventListener("click", () => $("#schedDlg").close());
+  $("#sDelete").addEventListener("click", () => {
+    if (!editing || !confirm("Delete this schedule?")) return;
+    saveSchedules(app.schedules.filter((x) => x.id !== editing.id));
+    $("#schedDlg").close();
+  });
+  $("#sSave").addEventListener("click", () => {
+    const days = [...document.querySelectorAll("#sDays button.on")].map((b) => +b.dataset.v);
+    const action = segAction();
+    if (!$("#sTime").value) { toast("Pick a time", true); return; }
+    if (!days.length) { toast("Pick at least one day", true); return; }
+    const s = { id: editing ? editing.id : 0, name: $("#sName").value.trim(), enabled: $("#sEnabled").checked,
+      days, time: $("#sTime").value.slice(0, 5), action, fade: +$("#sFade").value };
+    if (action !== "off") {
+      if ($("#sBriOn").checked) s.brightness = +$("#sBri").value;
+      if ($("#sCtOn").checked) s.color_temp = +$("#sCt").value;
+    }
+    if (action === "dim" && !s.brightness && !s.color_temp) { toast("Dim needs a brightness or warmth", true); return; }
+    let list = app.schedules.slice();
+    if (editing) list = list.map((x) => (x.id === editing.id ? s : x));
+    else { s.id = list.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1; list.push(s); }
+    saveSchedules(list);
+    $("#schedDlg").close();
+  });
+}
+
+// ------------------------------------------------------ settings dialog
+const CFG_KEY = "lepro-remote";
+function loadCfg() { try { return JSON.parse(localStorage.getItem(CFG_KEY)) || null; } catch (e) { return null; } }
+function openSettings(isLocal) {
+  const c = loadCfg() || {};
+  $("#cUrl").value = c.url || ""; $("#cUser").value = c.user || ""; $("#cPass").value = c.pass || ""; $("#cTopic").value = c.topic || "lepro/bulb1";
+  $("#setIntro").textContent = isLocal
+    ? "You are talking to the bridge directly on your home Wi-Fi. To control the light from anywhere, open this page from its hosted address (see README) and enter your broker details there."
+    : "Enter the details of your MQTT broker (for HiveMQ Cloud use port 8884 and path /mqtt). Use the phone/app credentials you created on the broker.";
+  $("#cLocal").classList.toggle("hidden", isLocal);
+  $("#setDlg").showModal();
+}
+function setupSettings(isLocal) {
+  $("#settingsBtn").addEventListener("click", () => openSettings(isLocal));
+  $("#cCancel").addEventListener("click", () => $("#setDlg").close());
+  $("#cLocal").addEventListener("click", () => { toast("Local mode only works on the bridge's own page: http://lepro-bridge.local", true); });
+  $("#cSave").addEventListener("click", () => {
+    const c = { url: $("#cUrl").value.trim(), user: $("#cUser").value.trim(), pass: $("#cPass").value, topic: $("#cTopic").value.trim() || "lepro/bulb1" };
+    if (!/^wss?:\/\//.test(c.url)) { toast("The URL must start with wss://", true); return; }
+    localStorage.setItem(CFG_KEY, JSON.stringify(c));
+    location.reload();
+  });
+}
+
+// ------------------------------------------------------------------ boot
+async function isLocalBridge() {
+  // The bridge itself only serves plain http, so a hosted https copy is always remote.
+  if (location.protocol !== "http:" || new URLSearchParams(location.search).get("mode") === "remote") return false;
+  try {
+    const r = await fetch("api/info", { cache: "no-store" });
+    if (!r.ok) return false;
+    const j = await r.json();
+    return !!j.version;
+  } catch (e) { return false; }
+}
+
+(async function boot() {
+  setupControls();
+  setupScheduleDialog();
+  const handlers = {
+    state: (s) => { app.light = s; renderLight(); },
+    info: (i) => { app.info = i; renderInfo(); renderConn(app.online, app.bridgeOnline); },
+    schedules: (l) => { app.schedules = Array.isArray(l) ? l : []; renderSchedules(); },
+    conn: (brokerOk, bridgeOk) => renderConn(brokerOk, bridgeOk),
+  };
+  const local = await isLocalBridge();
+  setupSettings(local);
+  renderSchedules();
+  if (local) {
+    transport = new LocalTransport(handlers);
+  } else {
+    const cfg = loadCfg();
+    if (!cfg) { renderConn(false, false); $("#connText").textContent = "Set up"; openSettings(false); return; }
+    transport = new MqttTransport(cfg, handlers);
+  }
+  try { await transport.start(); } catch (e) { toast(e.message, true); renderConn(false, false); }
+})();
+</script>
+</body>
+</html>
