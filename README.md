@@ -285,11 +285,12 @@ All of this comes from lepro-local's reverse engineering.
 - Encryption: AES-128-CBC. The key comes from the last three bytes of the bulb's
   MAC. Each connection mixes a random number into the key, sent to the bulb in an
   encrypted "hello".
-- Every connection starts like the app's: after the hello, the encrypted
-  pairing message is sent on the command channel (0x1102) as a check-in, then
-  commands follow. The real pairing request (`requestBond`, 0x1002) is only
-  accepted in pairing mode (result 0, then the bulb asks for Wi-Fi details);
-  otherwise the bulb answers 10. There are no per-bulb
+- After the hello, a B1 bulb set up in the Lepro app answers state queries
+  (0x1102, header 0x50) straight away. The pairing request (`requestBond`,
+  0x1002) is only accepted in pairing mode (result 0, then the bulb asks for
+  Wi-Fi details); otherwise the bulb answers 10. Pairing tests a command with
+  both header variants (0x54 and 0x50) and remembers which one works and
+  whether the bulb acknowledges commands. There are no per-bulb
   keys. The "tokens" lepro-local stores are messages recorded from one app
   session (the pairing request and state queries), encrypted with that session's
   key.

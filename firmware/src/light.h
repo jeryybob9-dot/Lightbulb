@@ -100,8 +100,12 @@ class LightController {
   void syncState();
   void maintainLink();
   bool ensureSession(String& err);
-  // Checks in (optional), then reads the state or sends a test command.
-  bool tryControl(bool checkIn);
+  // Reads the state, or sends a test command if the bulb doesn't report it.
+  bool tryControl();
+  bool stateMatches(const std::string& json);
+  bool probeCommands();
+  bool sendCommand(const std::string& json);
+  bool silentBulb_ = false;  // applies commands without acknowledging them
   void closeSession();
   void readBulbState();
   std::string buildDp(const LightState& s);

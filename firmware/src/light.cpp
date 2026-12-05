@@ -4,6 +4,7 @@
 #include "lepro_crypto.h"
 #include "lepro_dp.h"
 #include "log.h"
+#include "mqtt_link.h"
 
 LightController light;
 
@@ -456,16 +457,18 @@ void LightController::doPair(const String& address) {
     LOG("bulb setup state: %d (%s)", info.provisioning,
         info.provisioning == 6 ? "waiting to be added" : info.provisioning == 7 ? "set up in the Lepro app" : "?");
   }
-  // Like the app on every connection: check in, then talk. If the light
-  // doesn't respond, try the real pairing request (works in pairing mode).
-  bool works = tryControl(true);
+  // A bulb set up in the Lepro app talks right away. If it doesn't, try the
+  // real pairing request (works in pairing mode).
+  bool works = tryControl();
   if (!works) {
     uint32_t code = 0;
     lepro::BondStatus st = session_->bond(&code);
-    if (st == lepro::BondStatus::OK) works = tryControl(false);
+    if (st == lepro::BondStatus::OK) works = tryControl();
   }
   session_->setVerbose(false);
+  bool commandsOk = works && probeCommands();
   ble_.disconnect();
+  sessionReady_ = false;
   if (!works) {
     setError("Pairing failed: the bulb answered but ignored commands. Copy the log and send it over.");
     setLink(bulb_.paired ? LinkState::Idle : LinkState::NotPaired);
@@ -501,19 +504,23 @@ void LightController::doPair(const String& address) {
     return;
   }
   lastActivityMs_ = millis();
-  if (tryControl(false)) {
+  if (!tryControl()) {
+    setError("Paired, but the bulb did not answer on a new connection. Copy the log and send it over.");
+  } else if (!commandsOk) {
     stateQueried_ = true;
+    readBulbState();
+    setError("Paired - the bridge can read the bulb, but it ignored test commands. Copy the log and send it over.");
+  } else {
+    stateQueried_ = true;
+    readBulbState();
     Lock l(mu_);
     status_.error = "";
     setMessage(status_, "Paired! You can control the light now.");
     touch();
-  } else {
-    setError("Paired, but the bulb ignored commands on a new connection. Copy the log and send it over.");
   }
 }
 
-bool LightController::tryControl(bool checkIn) {
-  if (checkIn) session_->checkIn();
+bool LightController::tryControl() {
   std::string js;
   if (session_->queryState(js)) {
     LOG("the bulb reports %s", js.c_str());
@@ -525,6 +532,86 @@ bool LightController::tryControl(bool checkIn) {
     return true;
   }
   LOG("the bulb ignored a test command");
+  return false;
+}
+
+// True if the bulb's reported state has every value set in `json`.
+bool LightController::stateMatches(const std::string& json) {
+  lepro::DpState want, got;
+  if (!lepro::parseDpJson(json.c_str(), want)) return false;
+  std::string js;
+  if (!session_->queryState(js) || !lepro::parseDpJson(js.c_str(), got)) return false;
+  auto near = [](int w, int g, int tol) { return w < 0 || (g >= 0 && abs(w - g) <= tol); };
+  bool ok = near(want.power, got.power, 0);
+  if (ok && want.power != 0) {
+    ok = near(want.mode, got.mode, 0) && near(want.bright, got.bright, 15) &&
+         near(want.temp, got.temp, 15) && near(want.h, got.h, 3) && near(want.s, got.s, 15) &&
+         near(want.v, got.v, 15);
+  }
+  if (!ok) LOG("bulb state is %s", js.c_str());
+  return ok;
+}
+
+// Pairing diagnostics: changes the brightness briefly (or switches the light on
+// if it is off), checks what the bulb did, and restores it. Learns which header
+// works and whether the bulb acknowledges commands.
+bool LightController::probeCommands() {
+  std::string js;
+  lepro::DpState st;
+  if (!session_->queryState(js) || !lepro::parseDpJson(js.c_str(), st)) return false;
+  lepro::DpState test = st, restore = st;
+  if (st.power == 1) {
+    test.bright = st.bright > 500 ? st.bright / 2 : (st.bright < 10 ? 500 : st.bright * 2);
+    if (test.bright > 1000) test.bright = 1000;
+    if (st.mode == 1) {  // colour: brightness is the V of d5
+      test.v = st.v > 500 ? st.v / 2 : 1000;
+      test.bright = -1;
+      restore.bright = -1;
+    } else {
+      test.h = test.s = test.v = -1;
+      restore.h = restore.s = restore.v = -1;
+    }
+  } else {
+    test = lepro::DpState();
+    test.power = 1;
+    restore = lepro::DpState();
+    restore.power = 0;
+  }
+  std::string t = lepro::buildDpJson(test), r = lepro::buildDpJson(restore);
+  for (int i = 0; i < 2; i++) {
+    bool flagged = i == 0;
+    bool acked = session_->sendDpWith(t, flagged, true);
+    bool applied = stateMatches(t);
+    LOG("command test, header %s: %s, %s", flagged ? "0x54" : "0x50",
+        acked ? "acknowledged" : "not acknowledged", applied ? "applied" : "not applied");
+    if (acked || applied) {
+      session_->setDpFlagged(flagged);
+      silentBulb_ = !acked;
+      session_->sendDpWith(r, flagged, acked);
+      if (silentBulb_) LOG("this bulb does not acknowledge commands; the bridge checks its state instead");
+      return true;
+    }
+  }
+  return false;
+}
+
+// Sends a command. Bulbs that don't acknowledge are checked by reading back
+// their state.
+bool LightController::sendCommand(const std::string& json) {
+  if (!silentBulb_) {
+    if (session_->sendDp(json)) return true;
+    if (!ble_.isConnected() || !stateMatches(json)) return false;
+    silentBulb_ = true;
+    LOG("the bulb applied the command without acknowledging it; checking its state from now on");
+    return true;
+  }
+  for (int i = 0; i < 2; i++) {
+    if (!session_->sendDpWith(json, session_->dpFlagged(), false)) return false;
+    if (stateMatches(json)) return true;
+    if (!ble_.isConnected()) return false;
+    session_->setDpFlagged(!session_->dpFlagged());
+    LOG("command not applied - trying header %s", session_->dpFlagged() ? "0x54" : "0x50");
+  }
   return false;
 }
 
@@ -562,14 +649,6 @@ bool LightController::ensureSession(String& err) {
     status_.provisioning = info.provisioning;
     status_.mtu = ble_.mtu();
     status_.rssi = ble_.rssi();
-  }
-  // Like the app on every connection. Any answer will do: commands report
-  // their own failures.
-  if (session_->checkIn() == lepro::Session::LINK_LOST) {
-    err = "Bluetooth write failed";
-    closeSession();
-    setLink(LinkState::Error);
-    return false;
   }
   sessionReady_ = true;
   lastActivityMs_ = millis();
@@ -699,12 +778,13 @@ void LightController::syncState() {
   bool ok = false;
   for (int attempt = 0; attempt < 2 && !ok; attempt++) {
     if (!ensureSession(err)) break;
-    if (session_->sendDp(json)) {
+    if (sendCommand(json)) {
       ok = true;
     } else {
       err = session_->lastError().c_str();
       LOG("command failed (%s), reconnecting", err.c_str());
       closeSession();
+      delay(1500);  // give the bulb time to advertise again
     }
   }
   lastActivityMs_ = millis();
@@ -763,6 +843,13 @@ void LightController::maintainLink() {
       LOG("idle - disconnecting from the bulb");
       closeSession();
       setLink(LinkState::Idle);
+    } else if (!BULB_KEEP_CONNECTED && !busy && mqttLink.needsMemory() &&
+               millis() - lastActivityMs_ > 5000) {
+      // TLS needs about 40 KB of internal RAM; a Bluetooth connection uses a lot.
+      LOG("disconnecting from the bulb so MQTT has memory to reconnect");
+      closeSession();
+      setLink(LinkState::Idle);
+      mqttLink.retrySoon();
     }
   } else if (BULB_KEEP_CONNECTED && (int32_t)(millis() - retryAtMs_) >= 0) {
     String err;

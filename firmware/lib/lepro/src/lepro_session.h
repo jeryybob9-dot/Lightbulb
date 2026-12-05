@@ -1,13 +1,12 @@
 // One BLE connection to a Lepro light, independent of the BLE stack.
 //
-// Every connection, like the Lepro app:
 //   session.begin(mac);                 // after connecting + subscribing
 //   session.discover(&info);            // encrypted hello, sets the session key
-//   session.checkIn();                  // pairing message on the command channel
 //   session.queryState(json);           // optional
 //   session.sendDp("{\"d1\":1}");       // any number of commands
 // session.bond() is the real pairing request (0x1002). A light only accepts it
 // in pairing mode; it then asks for Wi-Fi details, which the bridge doesn't send.
+// A Lepro B1 bulb set up in the Lepro app answers state queries without it.
 //
 // There are no per-bulb keys: everything is AES encrypted with a key derived
 // from the bulb's MAC address and a random number chosen in the hello. (The
@@ -83,16 +82,17 @@ class Session {
   // Sends the pairing request (0x1002). A light in pairing mode accepts it
   // (result 0); otherwise it answers 10.
   BondStatus bond(uint32_t* resultCode = nullptr);
-  // What the app sends at the start of every later connection: the same
-  // pairing message on the command channel (0x1102). Returns the light's
-  // result code (0 = OK), NO_ANSWER or LINK_LOST.
-  static const int NO_ANSWER = -1;
-  static const int LINK_LOST = -2;
-  int checkIn();
   // Logs what the light sends unasked (pairing diagnostics).
   void setVerbose(bool v) { verbose_ = v; }
-  // Sends one encrypted data-point JSON and waits for every ack.
+  // Sends one encrypted data-point JSON and waits for every ack. If none comes,
+  // sends it again with the other header variant and remembers the one that
+  // was acknowledged.
   bool sendDp(const std::string& json);
+  // One attempt with a given header variant (0x54 "encrypted" if flagged, else
+  // 0x50), optionally without waiting for acks.
+  bool sendDpWith(const std::string& json, bool flagged, bool waitAck);
+  bool dpFlagged() const { return dpFlagged_; }
+  void setDpFlagged(bool f) { dpFlagged_ = f; }
   // Asks for the current state; returns the JSON answer (best effort). Tries
   // both header variants and remembers the one that works.
   bool queryState(std::string& json);
@@ -119,6 +119,8 @@ class Session {
   uint16_t seq_ = 0;
   bool verbose_ = false;
   bool queryFlagged_ = false;  // send state queries marked "encrypted" (0x54)
+  bool dpFlagged_ = true;      // send commands marked "encrypted" (0x54)
+  bool noAck_ = false;         // the last command timed out waiting for an ack
   bool queryOnce(bool flagged, std::string& json);
   std::string err_;
   void logHex(const char* what, const Bytes& data, size_t maxBytes = 96);

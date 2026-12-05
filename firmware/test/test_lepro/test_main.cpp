@@ -201,11 +201,10 @@ void test_dp_json() {
 
 static const char* SIM_MAC = "A4:C1:38:12:34:56";
 
-// Behaves like the real light as far as it is known: the pairing request
-// (0x1002) is accepted in pairing mode (0) and answered 10 otherwise. The same
-// message on the command channel (check-in, 0x1102) is accepted any time.
-// Commands and state queries are only taken after one of the two (an
-// assumption: the bridge always sends the check-in, so it does no harm).
+// Behaves like a Lepro B1 as far as it is known: the pairing request (0x1002)
+// is accepted in pairing mode (0) and answered 10 otherwise; state queries
+// (0x1102, header 0x50) are answered any time. How it takes commands is not
+// known yet, so that is configurable.
 class SimBulb : public Transport {
  public:
   SimBulb() {
@@ -216,7 +215,9 @@ class SimBulb : public Transport {
   // Bulb behaviour switches.
   bool pairingMode = true;
   bool answerHello = true;
-  bool queriesNeedFlag = false;  // answer state queries only with header 0x54
+  bool queriesNeedFlag = false;   // answer state queries only with header 0x54
+  bool commandsNeedPlain = false;  // apply commands only with header 0x50/0x51..
+  bool ackCommands = true;         // send 0x1101 for every command packet
   size_t mtuPayload = 182;
 
   // What the bulb saw.
@@ -227,7 +228,6 @@ class SimBulb : public Transport {
   // Call after each (re)connect: queues what the light sends unasked (a real
   // light sends a short MAC-key encrypted 0x2100 notice).
   void connect() {
-    accepted_ = false;
     const char* msg = "lepro connect notice 0123456789 abcdefghijklmnopqrstuv";  // 55 bytes
     uint8_t enc[80];
     size_t n = aesEncrypt(macKey_, MAIN_IV, (const uint8_t*)msg, strlen(msg), enc);
@@ -240,9 +240,9 @@ class SimBulb : public Transport {
     Frame f;
     if (rx_.feed(data, len, f) != RxAssembler::COMPLETE) {
       // dpValue fragments are acked one by one.
-      if (accepted_ && len > 3 && (data[3] == MAGIC_FIRST_ENC || data[3] == MAGIC_MIDDLE_ENC)) {
-        send(OP_DP_ACK, nullptr, 0, false);
-      }
+      bool flagged = len > 3 && (data[3] == MAGIC_FIRST_ENC || data[3] == MAGIC_MIDDLE_ENC);
+      bool plain = len > 3 && (data[3] == MAGIC_FIRST || data[3] == MAGIC_MIDDLE);
+      if (ackCommands && (flagged || plain) && (!commandsNeedPlain || plain)) send(OP_DP_ACK, nullptr, 0, false);
       return true;
     }
     handle(f);
@@ -297,7 +297,6 @@ class SimBulb : public Transport {
         TEST_ASSERT_EQUAL_HEX8(0x5a, plain[0]);
         uint32_t rnd = plain[8] | (plain[9] << 8) | (plain[10] << 16) | ((uint32_t)plain[11] << 24);
         deriveSessionKey(macKey_, rnd, sessionKey_);
-        accepted_ = false;
         uint8_t info[8] = {0x01, 0x00, (uint8_t)(pairingMode ? 6 : 7), 0, 0, 0, 0, 0};
         send(OP_DEVICE_INFO, info, sizeof(info), true);
         break;
@@ -311,7 +310,6 @@ class SimBulb : public Transport {
         }
         if (pairingMode) {
           pairingMode = false;
-          accepted_ = true;
           result(0);
           uint8_t note[12] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
           send(OP_CERT, note, sizeof(note), true);
@@ -323,17 +321,11 @@ class SimBulb : public Transport {
       case OP_DP_QUERY: {
         uint8_t plain[64];
         int n = aesDecrypt(sessionKey_, MAIN_IV, f.raw.data(), f.raw.size(), plain);
-        if (n == 8 && memcmp(plain, BOND_PLAIN, 8) == 0) {  // check-in
-          accepted_ = true;
-          result(0);
-          break;
-        }
         // getDpState: encrypted JSON key list.
         if (n <= 0 || plain[0] != '[') {
           result(3);
           break;
         }
-        if (!accepted_) break;
         if (queriesNeedFlag && f.magic != MAGIC_SINGLE_ENC) break;
         std::string st = on ? "{\"d1\":1,\"d2\":0,\"d3\":640,\"d4\":200}" : "{\"d1\":0,\"d2\":0,\"d3\":640,\"d4\":200}";
         Bytes b(st.begin(), st.end());
@@ -342,7 +334,8 @@ class SimBulb : public Transport {
         break;
       }
       case OP_DP_VALUE: {
-        if (!accepted_) break;  // no ack
+        bool plainHeader = f.magic == MAGIC_SINGLE || f.magic == MAGIC_LAST;
+        if (commandsNeedPlain && !plainHeader) break;
         uint8_t plain[512];
         int n = aesDecrypt(sessionKey_, MAIN_IV, f.raw.data(), f.raw.size(), plain);
         TEST_ASSERT_TRUE(n > 0);
@@ -351,7 +344,7 @@ class SimBulb : public Transport {
         dpReceived.push_back(json);
         DpState st;
         if (parseDpJson(json.c_str(), st) && st.power >= 0) on = st.power == 1;
-        send(OP_DP_ACK, nullptr, 0, false);
+        if (ackCommands) send(OP_DP_ACK, nullptr, 0, false);
         break;
       }
       default:
@@ -362,7 +355,6 @@ class SimBulb : public Transport {
   uint8_t mac_[6];
   uint8_t macKey_[16];
   uint8_t sessionKey_[16] = {0};
-  bool accepted_ = false;
   RxAssembler rx_;
   std::deque<Bytes> queue_;
   uint16_t txSeq_ = 0;
@@ -392,11 +384,10 @@ void test_sim_pair_and_control() {
   std::string state;
   TEST_ASSERT_TRUE(s.queryState(state));
 
-  // New connection: check-in, then control. A second pairing request is refused.
+  // New connection: a second pairing request is refused; control works anyway.
   connectSim(bulb, s, &info);
   TEST_ASSERT_EQUAL(7, info.provisioning);
   TEST_ASSERT_EQUAL((int)BondStatus::ALREADY_PAIRED, (int)s.bond());
-  TEST_ASSERT_EQUAL(0, s.checkIn());
   TEST_ASSERT_TRUE(s.sendDp("{\"d1\":1}"));
   TEST_ASSERT_TRUE(bulb.on);
 
@@ -417,19 +408,6 @@ void test_sim_pair_and_control() {
   TEST_ASSERT_FALSE(bulb.on);
 }
 
-// A light set up with the Lepro app: no pairing mode needed, check-in is enough.
-void test_sim_check_in_without_pairing_mode() {
-  SimBulb bulb;
-  bulb.pairingMode = false;
-  Session s(bulb);
-  connectSim(bulb, s);
-  TEST_ASSERT_EQUAL(0, s.checkIn());
-  std::string state;
-  TEST_ASSERT_TRUE(s.queryState(state));
-  TEST_ASSERT_TRUE(s.sendDp("{\"d1\":1}"));
-  TEST_ASSERT_TRUE(bulb.on);
-}
-
 void test_sim_already_paired() {
   SimBulb bulb;
   bulb.pairingMode = false;
@@ -440,20 +418,6 @@ void test_sim_already_paired() {
   TEST_ASSERT_EQUAL(10, code);
 }
 
-// Without a check-in (or pairing) on the connection the simulated light
-// ignores commands.
-void test_sim_commands_need_check_in() {
-  SimBulb bulb;
-  bulb.pairingMode = false;
-  Session s(bulb);
-  connectSim(bulb, s);
-  TEST_ASSERT_FALSE(s.sendDp("{\"d1\":1}"));
-  connectSim(bulb, s);
-  TEST_ASSERT_EQUAL(0, s.checkIn());
-  TEST_ASSERT_TRUE(s.sendDp("{\"d1\":1}"));
-  TEST_ASSERT_TRUE(bulb.on);
-}
-
 // State queries go out with header 0x50 like lepro-local; a light that wants
 // 0x54 is still read, and the working variant is remembered.
 void test_sim_state_query_header_fallback() {
@@ -462,7 +426,6 @@ void test_sim_state_query_header_fallback() {
   bulb.queriesNeedFlag = true;
   Session s(bulb);
   connectSim(bulb, s);
-  TEST_ASSERT_EQUAL(0, s.checkIn());
   std::string state;
   TEST_ASSERT_TRUE(s.queryState(state));
   int before = bulb.writes;
@@ -470,12 +433,48 @@ void test_sim_state_query_header_fallback() {
   TEST_ASSERT_EQUAL(before + 1, bulb.writes);  // straight to the working variant
 }
 
+// Commands go out with header 0x54; a light that only takes 0x50 gets the
+// command again with that header, and it is remembered.
+void test_sim_command_header_fallback() {
+  SimBulb bulb;
+  bulb.pairingMode = false;
+  bulb.commandsNeedPlain = true;
+  Session s(bulb);
+  connectSim(bulb, s);
+  TEST_ASSERT_TRUE(s.dpFlagged());
+  TEST_ASSERT_TRUE(s.sendDp("{\"d1\":1}"));
+  TEST_ASSERT_TRUE(bulb.on);
+  TEST_ASSERT_FALSE(s.dpFlagged());
+  int before = bulb.writes;
+  TEST_ASSERT_TRUE(s.sendDp("{\"d1\":0}"));
+  TEST_ASSERT_FALSE(bulb.on);
+  TEST_ASSERT_EQUAL(before + 1, bulb.writes);
+}
+
+// A light that applies commands without acknowledging them: sendDp reports
+// failure, but the state shows the change (the controller checks this).
+void test_sim_silent_commands() {
+  SimBulb bulb;
+  bulb.pairingMode = false;
+  bulb.ackCommands = false;
+  Session s(bulb);
+  connectSim(bulb, s);
+  TEST_ASSERT_FALSE(s.sendDp("{\"d1\":1}"));
+  TEST_ASSERT_TRUE(bulb.on);
+  std::string state;
+  TEST_ASSERT_TRUE(s.queryState(state));
+  DpState st;
+  TEST_ASSERT_TRUE(parseDpJson(state.c_str(), st));
+  TEST_ASSERT_EQUAL(1, st.power);
+  TEST_ASSERT_TRUE(s.sendDpWith("{\"d1\":0}", s.dpFlagged(), false));
+  TEST_ASSERT_FALSE(bulb.on);
+}
+
 void test_sim_small_mtu() {
   SimBulb bulb;
   bulb.mtuPayload = 60;  // forces fragments of 50 bytes
   Session s(bulb);
   connectSim(bulb, s);
-  TEST_ASSERT_EQUAL(0, s.checkIn());
   TEST_ASSERT_TRUE(s.sendDp("{\"d1\":1,\"d2\":1,\"d3\":1000,\"d5\":\"000003E803E8\"}"));
   TEST_ASSERT_TRUE(bulb.on);
 }
@@ -491,10 +490,10 @@ int main(int, char**) {
   RUN_TEST(test_dp_json);
   RUN_TEST(test_reference_tokens_are_session_messages);
   RUN_TEST(test_sim_pair_and_control);
-  RUN_TEST(test_sim_check_in_without_pairing_mode);
   RUN_TEST(test_sim_already_paired);
-  RUN_TEST(test_sim_commands_need_check_in);
   RUN_TEST(test_sim_state_query_header_fallback);
+  RUN_TEST(test_sim_command_header_fallback);
+  RUN_TEST(test_sim_silent_commands);
   RUN_TEST(test_sim_small_mtu);
   return UNITY_END();
 }

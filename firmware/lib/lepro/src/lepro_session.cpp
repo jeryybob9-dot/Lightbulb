@@ -131,6 +131,7 @@ bool Session::sendMessage(uint16_t opcode, const uint8_t* payload, size_t len, b
       const uint16_t ack = OP_DP_ACK;
       if (!waitFor(&ack, 1, cfg_.notifyTimeoutMs, nullptr)) {
         err_ = "light did not acknowledge the command";
+        noAck_ = true;
         return false;
       }
     }
@@ -197,6 +198,16 @@ BondStatus Session::bond(uint32_t* resultCode) {
 }
 
 bool Session::sendDp(const std::string& json) {
+  if (sendDpWith(json, dpFlagged_, true)) return true;
+  if (!noAck_) return false;  // the link failed
+  logf("no acknowledgement - trying header %s", dpFlagged_ ? "0x50" : "0x54");
+  if (!sendDpWith(json, !dpFlagged_, true)) return false;
+  dpFlagged_ = !dpFlagged_;
+  logf("commands work with header %s", dpFlagged_ ? "0x54" : "0x50");
+  return true;
+}
+
+bool Session::sendDpWith(const std::string& json, bool flagged, bool waitAck) {
   Bytes plain(json.begin(), json.end());
   plain.push_back(0);  // the app NUL-terminates the JSON before padding
   Bytes enc(plain.size() + 16);
@@ -206,27 +217,8 @@ bool Session::sendDp(const std::string& json) {
     return false;
   }
   logf("tx dp %s", json.c_str());
-  return sendMessage(OP_DP_VALUE, enc.data(), n, true, true);
-}
-
-int Session::checkIn() {
-  uint8_t enc[16];
-  size_t n = aesEncrypt(sessionKey_, MAIN_IV, BOND_PLAIN, sizeof(BOND_PLAIN), enc);
-  if (!sendMessage(OP_DP_QUERY, enc, n, false, false)) return LINK_LOST;
-  static const uint16_t ops[] = {OP_BOND_RESULT, OP_ALT_ACK, OP_DP_STATE};
-  Frame f;
-  if (!waitFor(ops, 3, cfg_.bondWaitMs, &f)) {
-    logf("check-in: no answer");
-    return NO_ANSWER;
-  }
-  int code = 0;
-  if (f.decrypted && f.payload.size() >= 4) {
-    code = (int)(((uint32_t)f.payload[0] << 24) | ((uint32_t)f.payload[1] << 16) |
-                 ((uint32_t)f.payload[2] << 8) | f.payload[3]);
-  }
-  logf("check-in answer op %04x code %d payload %s", f.opcode, code,
-       toHex(f.payload.data(), f.payload.size() > 16 ? 16 : f.payload.size()).c_str());
-  return code;
+  noAck_ = false;
+  return sendMessage(OP_DP_VALUE, enc.data(), n, flagged, waitAck);
 }
 
 bool Session::queryState(std::string& json) {

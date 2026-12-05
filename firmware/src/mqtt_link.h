@@ -22,6 +22,10 @@ class MqttLink {
   void begin();
   void loop();
   bool connected();
+  // Set while TLS reconnects fail for lack of memory (safe from any task).
+  bool needsMemory() const { return needMemory_; }
+  // Try to reconnect at the next loop instead of waiting for the backoff.
+  void retrySoon() { retrySoon_ = true; }
 
  private:
   void connect();
@@ -43,6 +47,8 @@ class MqttLink {
   bool infoDirty_ = true;
   bool schedulesDirty_ = true;
   String result_;
+  volatile bool needMemory_ = false;
+  volatile bool retrySoon_ = false;
 };
 
 extern MqttLink mqttLink;

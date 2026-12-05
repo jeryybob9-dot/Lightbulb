@@ -62,6 +62,10 @@ void MqttLink::connect() {
   if (WiFi.status() != WL_CONNECTED) return;
   // TLS certificates can only be checked once the clock is set.
   if (MQTT_TLS && !scheduler.timeValid() && millis() < 30000) return;
+  if (retrySoon_) {
+    retrySoon_ = false;
+    lastAttemptMs_ = 0;
+  }
   if (millis() - lastAttemptMs_ < backoffMs_ && lastAttemptMs_ != 0) return;
   lastAttemptMs_ = millis();
 
@@ -74,7 +78,9 @@ void MqttLink::connect() {
         (unsigned long)(backoffMs_ / 1000));
 #if MQTT_TLS
     char tlsErr[100];
-    if (tls_.lastError(tlsErr, sizeof(tlsErr)) != 0) {
+    int tlsCode = tls_.lastError(tlsErr, sizeof(tlsErr));
+    needMemory_ = tlsCode == -0x8D || ESP.getMaxAllocHeap() < 40000;  // PSA_ERROR_INSUFFICIENT_MEMORY
+    if (tlsCode != 0) {
       LOG("MQTT: TLS error: %s (free memory %u, largest block %u)", tlsErr,
           (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
     }
@@ -83,6 +89,7 @@ void MqttLink::connect() {
     return;
   }
   backoffMs_ = 5000;
+  needMemory_ = false;
   LOG("MQTT: connected as %s", clientId_.c_str());
   publish("/availability", "online", true);
   client_.subscribe((base_ + "/set").c_str(), 1);
