@@ -54,7 +54,7 @@ struct SessionConfig {
   uint32_t notifyTimeoutMs = 2500;  // wait for a dpValue ack
   uint32_t discoveryWaitMs = 1500;  // wait for the hello answer
   uint32_t authWaitMs = 5000;       // wait for the handshake answer
-  uint32_t bondWaitMs = 3000;       // collect frames after a bond
+  uint32_t bondWaitMs = 4000;       // collect frames after a bond
   uint32_t commitWaitMs = 1000;     // wait per commit token
   uint8_t commitRounds = 3;         // CTRL_C / CTRL_D rounds per commit
   size_t maxChunk = DEFAULT_MAX_CHUNK;
@@ -69,6 +69,19 @@ struct DeviceInfo {
 enum class BondStatus { OK, NO_ANSWER, ALREADY_PAIRED, REJECTED, NO_KEYS, LINK_ERROR };
 const char* bondStatusText(BondStatus s);
 
+// A possible 64-byte key set (hs + auth16 + auth32) seen in a 0x2100 notification.
+// Lights differ in when they send it (right after pairing, or as soon as a client
+// connects) and whether it is used as sent or decrypted, so the bridge collects
+// every candidate and keeps the one the light accepts.
+struct KeyCandidate {
+  uint8_t blob[64];
+  std::string source;
+  bool afterBond = false;  // sent after the pairing request (vs. when the link opened)
+};
+
+// How the light answered the handshake tokens.
+enum class AuthResult { ACCEPTED, REJECTED, NO_ANSWER, LINK_ERROR };
+
 class Session {
  public:
   explicit Session(Transport& t, LogFn log = nullptr);
@@ -79,10 +92,18 @@ class Session {
   void begin(const uint8_t mac[6]);
   // Sends the encrypted hello. Returns true if the light answered.
   bool discover(DeviceInfo* info = nullptr);
-  // Pairs with the light (must be in pairing mode) and fills `out`.
+  // Pairs with the light (must be in pairing mode) and fills `out` with the most
+  // likely key set (see keyCandidates() for the others).
   BondStatus bond(Credentials& out, uint32_t* resultCode = nullptr);
-  // Sends the per-bulb handshake tokens. Returns false if the light never answers.
+  // Every key set seen on this connection, most likely first. preferDecrypted
+  // orders a connect-time 0x2100 as decrypted-before-raw.
+  std::vector<KeyCandidate> keyCandidates(bool preferDecrypted) const;
+  // Sends the per-bulb handshake tokens and reports how the light answered.
+  AuthResult checkAuth(const Credentials& c);
+  // Same, as a bool (false also when the light rejects the tokens).
   bool authenticate(const Credentials& c);
+  // Logs the contents of key/certificate notifications (pairing diagnostics).
+  void setVerbose(bool v) { verbose_ = v; }
   // Sends one encrypted data-point JSON and waits for every ack.
   bool sendDp(const std::string& json);
   // The token sequence the app sends after each command.
@@ -112,7 +133,15 @@ class Session {
   uint16_t seq_ = 0;
   bool recording_ = false;
   std::vector<Frame> recorded_;
+  struct KeyFrame {
+    Frame frame;
+    bool afterBond;
+  };
+  std::vector<KeyFrame> keyFrames_;  // 0x2100 notifications on this connection
+  bool bondAccepted_ = false;
+  bool verbose_ = false;
   std::string err_;
+  void logHex(const char* what, const Bytes& data, size_t maxBytes = 96);
 };
 
 }  // namespace lepro

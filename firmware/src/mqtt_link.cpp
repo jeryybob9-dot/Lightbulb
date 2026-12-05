@@ -69,7 +69,10 @@ void MqttLink::connect() {
         (unsigned long)(backoffMs_ / 1000));
 #if MQTT_TLS
     char tlsErr[100];
-    if (tls_.lastError(tlsErr, sizeof(tlsErr)) != 0) LOG("MQTT: TLS error: %s", tlsErr);
+    if (tls_.lastError(tlsErr, sizeof(tlsErr)) != 0) {
+      LOG("MQTT: TLS error: %s (free memory %u, largest block %u)", tlsErr,
+          (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
+    }
 #endif
     backoffMs_ = backoffMs_ * 2 > 60000 ? 60000 : backoffMs_ * 2;
     return;

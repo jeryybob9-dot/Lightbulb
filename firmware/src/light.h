@@ -100,6 +100,10 @@ class LightController {
   void syncState();
   void maintainLink();
   bool ensureSession(String& err);
+  // Tries each key set on a fresh connection; on success `creds` holds the
+  // accepted set and the connection stays open and authenticated.
+  bool pickWorkingKeys(const String& addr, uint8_t type, const uint8_t mac[6],
+                       std::vector<lepro::KeyCandidate>& cands, lepro::Credentials& creds);
   void closeSession();
   void readBulbState();
   std::string buildDp(const LightState& s);

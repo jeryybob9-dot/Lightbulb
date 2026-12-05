@@ -60,7 +60,26 @@ void Session::begin(const uint8_t mac[6]) {
   rx_.reset();
   recorded_.clear();
   recording_ = false;
+  keyFrames_.clear();
+  bondAccepted_ = false;
   err_.clear();
+}
+
+void Session::logHex(const char* what, const Bytes& data, size_t maxBytes) {
+  // Printable text (e.g. JSON) is easier to read as text.
+  size_t n = data.size();
+  while (n > 0 && data[n - 1] == 0) n--;
+  bool text = n > 0;
+  for (size_t i = 0; i < n && text; i++) text = data[i] >= 0x20 && data[i] < 0x7f;
+  if (text) {
+    logf("%s text: %.*s", what, (int)(n > 100 ? 100 : n), (const char*)data.data());
+    return;
+  }
+  size_t shown = data.size() > maxBytes ? maxBytes : data.size();
+  for (size_t off = 0; off < shown; off += 32) {
+    size_t len = shown - off > 32 ? 32 : shown - off;
+    logf("%s [%u] %s", what, (unsigned)off, toHex(data.data() + off, len).c_str());
+  }
 }
 
 bool Session::pollOnce(uint32_t timeoutMs, Frame& out) {
@@ -74,6 +93,20 @@ bool Session::pollOnce(uint32_t timeoutMs, Frame& out) {
   if (r != RxAssembler::COMPLETE) return false;
   decryptFrame(out, sessionKey_);
   if (recording_ && recorded_.size() < 48) recorded_.push_back(out);
+  if (out.opcode == OP_BOND_KEYS && keyFrames_.size() < 6) {
+    KeyFrame k;
+    k.frame = out;
+    k.afterBond = bondAccepted_;
+    keyFrames_.push_back(k);
+    if (verbose_ && keyFrames_.size() <= 2) {
+      logf("0x2100 %s: %u bytes as sent, %s", bondAccepted_ ? "after pairing" : "at connect",
+           (unsigned)out.raw.size(), out.decrypted ? "decrypts" : "does not decrypt");
+      logHex("  sent", out.raw);
+      if (out.decrypted) logHex("  decrypted", out.payload);
+    }
+  } else if (verbose_ && out.opcode == OP_CERT) {
+    logHex(out.decrypted ? "0x2000 decrypted" : "0x2000 as sent", out.payload, 64);
+  }
   return true;
 }
 
@@ -174,6 +207,7 @@ BondStatus Session::bond(Credentials& out, uint32_t* resultCode) {
     recording_ = false;
     return BondStatus::LINK_ERROR;
   }
+  bondAccepted_ = true;  // 0x2100 from now on counts as "after pairing"
 
   static const uint16_t ops[] = {OP_BOND_RESULT, OP_ALT_ACK};
   Frame resp;
@@ -182,7 +216,6 @@ BondStatus Session::bond(Credentials& out, uint32_t* resultCode) {
     err_ = bondStatusText(BondStatus::NO_ANSWER);
     return BondStatus::NO_ANSWER;
   }
-  size_t afterIndex = recorded_.size();
 
   bool ack = (resp.raw.size() >= 16 && memcmp(resp.raw.data(), LIGHT_ACK, 16) == 0) ||
              (resp.payload.size() >= 16 && memcmp(resp.payload.data(), LIGHT_ACK, 16) == 0);
@@ -204,40 +237,94 @@ BondStatus Session::bond(Credentials& out, uint32_t* resultCode) {
 
   drain(cfg_.bondWaitMs);
   recording_ = false;
+  recorded_.clear();
 
-  const Frame* keys = nullptr;
-  for (size_t i = afterIndex; i < recorded_.size(); i++) {
-    if (recorded_[i].opcode == OP_BOND_KEYS && recorded_[i].payload.size() >= 64) keys = &recorded_[i];
-  }
-  if (!keys) {
-    for (size_t i = 0; i < recorded_.size(); i++) {
-      if (recorded_[i].opcode == OP_BOND_KEYS && recorded_[i].payload.size() >= 64) keys = &recorded_[i];
-    }
-  }
-  if (!keys) {
+  std::vector<KeyCandidate> c = keyCandidates(false);
+  if (c.empty()) {
     err_ = bondStatusText(BondStatus::NO_KEYS);
     return BondStatus::NO_KEYS;
   }
   memcpy(out.mac, mac_, 6);
-  tokensFromBondPayload(keys->payload.data(), keys->payload.size(), out);
-  recorded_.clear();
-  logf("bond keys received");
+  tokensFromBondPayload(c[0].blob, 64, out);
+  logf("pairing accepted; %u possible key set(s), first: %s", (unsigned)c.size(), c[0].source.c_str());
   return BondStatus::OK;
 }
 
-bool Session::authenticate(const Credentials& c) {
-  if (!sendMessage(OP_DP_QUERY, c.hs, sizeof(c.hs), false, false)) return false;
+std::vector<KeyCandidate> Session::keyCandidates(bool preferDecrypted) const {
+  std::vector<KeyCandidate> out;
+  struct Adder {
+    std::vector<KeyCandidate>& out;
+    bool afterBond;
+    void operator()(const Bytes& b, const char* src) {
+      if (b.size() < 64) return;
+      for (size_t i = 0; i < out.size(); i++) {
+        if (memcmp(out[i].blob, b.data(), 64) == 0) return;
+      }
+      KeyCandidate k;
+      memcpy(k.blob, b.data(), 64);
+      k.source = src;
+      k.afterBond = afterBond;
+      out.push_back(k);
+    }
+  };
+  // 1. Sent after the pairing request (what lepro-local expects first).
+  for (size_t i = 0; i < keyFrames_.size(); i++) {
+    const Frame& f = keyFrames_[i].frame;
+    if (!keyFrames_[i].afterBond) continue;
+    Adder add = {out, true};
+    if (f.decrypted) add(f.payload, "0x2100 after pairing, decrypted");
+    add(f.raw, "0x2100 after pairing, as sent");
+  }
+  // 2. Sent as soon as the connection opened.
+  for (size_t i = 0; i < keyFrames_.size(); i++) {
+    const Frame& f = keyFrames_[i].frame;
+    if (keyFrames_[i].afterBond) continue;
+    Adder add = {out, false};
+    if (preferDecrypted && f.decrypted) add(f.payload, "0x2100 at connect, decrypted");
+    add(f.raw, "0x2100 at connect, as sent");
+    if (!preferDecrypted && f.decrypted) add(f.payload, "0x2100 at connect, decrypted");
+  }
+  return out;
+}
+
+// A 0x1003 / 0xAAAA answer carrying a non-zero result code (0 and 7 mean OK).
+static bool isRejection(const Frame& f, uint32_t& code) {
+  if (f.opcode != OP_BOND_RESULT && f.opcode != OP_ALT_ACK) return false;
+  if (f.payload.size() >= 16 && memcmp(f.payload.data(), LIGHT_ACK, 16) == 0) return false;
+  if (f.payload.size() < 4) return false;
+  code = ((uint32_t)f.payload[0] << 24) | ((uint32_t)f.payload[1] << 16) |
+         ((uint32_t)f.payload[2] << 8) | f.payload[3];
+  return code != 0 && code != 7;
+}
+
+AuthResult Session::checkAuth(const Credentials& c) {
+  if (!sendMessage(OP_DP_QUERY, c.hs, sizeof(c.hs), false, false)) return AuthResult::LINK_ERROR;
   Frame f;
   if (!waitFor(AUTH_REPLY_OPS, AUTH_REPLY_COUNT, cfg_.authWaitMs, &f)) {
     err_ = "light did not answer the handshake (wrong keys? pair again)";
-    return false;
+    return AuthResult::NO_ANSWER;
   }
   logf("handshake answer op %04x %s", f.opcode,
-       toHex(f.payload.data(), f.payload.size() > 8 ? 8 : f.payload.size()).c_str());
-  if (!sendMessage(OP_DP_QUERY, c.auth32, sizeof(c.auth32), false, false)) return false;
-  waitFor(AUTH_REPLY_OPS, AUTH_REPLY_COUNT, cfg_.notifyTimeoutMs, nullptr);
-  return true;
+       toHex(f.payload.data(), f.payload.size() > 16 ? 16 : f.payload.size()).c_str());
+  uint32_t code = 0;
+  if (isRejection(f, code)) {
+    err_ = "the light rejected the keys (code " + std::to_string((unsigned long)code) + ") - pair again";
+    return AuthResult::REJECTED;
+  }
+  if (!sendMessage(OP_DP_QUERY, c.auth32, sizeof(c.auth32), false, false)) return AuthResult::LINK_ERROR;
+  Frame f2;
+  if (waitFor(AUTH_REPLY_OPS, AUTH_REPLY_COUNT, cfg_.notifyTimeoutMs, &f2)) {
+    logf("auth answer op %04x %s", f2.opcode,
+         toHex(f2.payload.data(), f2.payload.size() > 16 ? 16 : f2.payload.size()).c_str());
+    if (isRejection(f2, code)) {
+      err_ = "the light rejected the keys (code " + std::to_string((unsigned long)code) + ") - pair again";
+      return AuthResult::REJECTED;
+    }
+  }
+  return AuthResult::ACCEPTED;
 }
+
+bool Session::authenticate(const Credentials& c) { return checkAuth(c) == AuthResult::ACCEPTED; }
 
 bool Session::sendDp(const std::string& json) {
   Bytes plain(json.begin(), json.end());

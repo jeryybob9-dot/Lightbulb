@@ -457,7 +457,10 @@ void LightController::doPair(const String& address) {
   }
   lepro::Credentials creds;
   uint32_t code = 0;
+  session_->setVerbose(true);
   lepro::BondStatus st = session_->bond(creds, &code);
+  std::vector<lepro::KeyCandidate> cands = session_->keyCandidates(false);
+  session_->setVerbose(false);
   ble_.disconnect();
   if (st != lepro::BondStatus::OK) {
     String msg = String("Pairing failed: ") + lepro::bondStatusText(st);
@@ -466,6 +469,10 @@ void LightController::doPair(const String& address) {
     setLink(bulb_.paired ? LinkState::Idle : LinkState::NotPaired);
     return;
   }
+
+  // Lights differ in which 0x2100 copy holds the keys, so try each one on a
+  // fresh connection and keep the one the light accepts.
+  bool verified = pickWorkingKeys(addr, type, mac, cands, creds);
 
   StoredBulb nb;
   nb.paired = true;
@@ -486,8 +493,13 @@ void LightController::doPair(const String& address) {
     setMessage(status_, "Paired - testing control ...");
     touch();
   }
+  if (!verified) {
+    setError("Paired, but the light did not accept any of the keys it sent. "
+             "Copy the log and send it over.");
+    setLink(LinkState::Error);
+    return;
+  }
   LOG("paired with %s, testing control", addr.c_str());
-  delay(1500);
   String err;
   if (ensureSession(err)) {
     Lock l(mu_);
@@ -495,9 +507,64 @@ void LightController::doPair(const String& address) {
     setMessage(status_, "Paired! You can control the light now.");
     touch();
     lastActivityMs_ = millis();
+    stateQueried_ = true;
+    readBulbState();
   } else {
     setError("Paired, but the control handshake failed: " + err);
   }
+}
+
+bool LightController::pickWorkingKeys(const String& addr, uint8_t type, const uint8_t mac[6],
+                                      std::vector<lepro::KeyCandidate>& cands,
+                                      lepro::Credentials& creds) {
+  const int kMaxTries = 6;
+  size_t i = 0;
+  for (int tries = 0; tries < kMaxTries && i < cands.size(); tries++) {
+    {
+      Lock l(mu_);
+      setMessage(status_, String("Paired - checking key set ") + (i + 1) + " ...");
+      touch();
+    }
+    delay(1000);
+    std::string e;
+    if (!ble_.connect(addr.c_str(), type, e)) {
+      LOG("key check: could not reconnect (%s)", e.c_str());
+      continue;  // same key set again on the next try
+    }
+    session_->begin(mac);
+    session_->setVerbose(tries == 0);  // show what a paired light sends once
+    lepro::DeviceInfo info;
+    session_->discover(&info);
+    session_->setVerbose(false);
+    // A paired light may push its keys again when a client connects.
+    std::vector<lepro::KeyCandidate> more = session_->keyCandidates(true);
+    for (size_t m = 0; m < more.size() && cands.size() < 10; m++) {
+      bool dup = false;
+      for (size_t k = 0; k < cands.size() && !dup; k++) dup = memcmp(cands[k].blob, more[m].blob, 64) == 0;
+      if (!dup) cands.push_back(more[m]);
+    }
+
+    lepro::Credentials c;
+    memcpy(c.mac, mac, 6);
+    lepro::tokensFromBondPayload(cands[i].blob, 64, c);
+    lepro::AuthResult r = session_->checkAuth(c);
+    const char* what = r == lepro::AuthResult::ACCEPTED   ? "accepted"
+                       : r == lepro::AuthResult::REJECTED ? "rejected"
+                       : r == lepro::AuthResult::NO_ANSWER ? "no answer"
+                                                           : "link lost";
+    LOG("key set %u of %u (%s): %s", (unsigned)(i + 1), (unsigned)cands.size(), cands[i].source.c_str(),
+        what);
+    if (r == lepro::AuthResult::ACCEPTED) {
+      creds = c;
+      sessionReady_ = true;  // this connection is already authenticated
+      lastActivityMs_ = millis();
+      setLink(LinkState::Connected);
+      return true;
+    }
+    ble_.disconnect();
+    if (r != lepro::AuthResult::LINK_ERROR) i++;
+  }
+  return false;
 }
 
 bool LightController::ensureSession(String& err) {

@@ -184,6 +184,31 @@ class SimBulb : public Transport {
   bool pairingMode = true;
   bool answerHello = true;
   size_t mtuPayload = 182;
+  // Some lights push the keys only when a client connects (before the hello),
+  // never after the pairing request. keysAtConnect=1: the keys are the
+  // ciphertext of a short MAC-key encrypted message; 2: the keys are the
+  // decrypted content of an 80-byte message.
+  int keysAtConnect = 0;
+  bool rejectWrongAuth = false;  // answer unknown tokens with result code 3
+
+  // Call after each (re)connect: queues what the light sends unasked.
+  void connect() {
+    authed_ = false;
+    if (keysAtConnect == 1) {
+      const char* msg = "lepro connect notice 0123456789 abcdefghijklmnopqrstuv";  // 55 bytes
+      uint8_t enc[80];
+      size_t n = aesEncrypt(macKey_, MAIN_IV, (const uint8_t*)msg, strlen(msg), enc);
+      TEST_ASSERT_EQUAL(64, n);
+      if (pairingMode) memcpy(bondKeys_, enc, 64);  // these become the keys at pairing
+      else enc[0] ^= 0x55;                           // a paired light sends something else
+      sendBody(OP_BOND_KEYS, enc, n, true);
+    } else if (keysAtConnect == 2) {
+      uint8_t enc[96];
+      size_t n = aesEncrypt(macKey_, MAIN_IV, bondKeys_, 64, enc);
+      TEST_ASSERT_EQUAL(80, n);
+      sendBody(OP_BOND_KEYS, enc, n, true);
+    }
+  }
 
   // What the bulb saw.
   std::vector<std::string> dpReceived;
@@ -224,6 +249,11 @@ class SimBulb : public Transport {
   uint32_t random32() override { return 0x1234abcdu + (rnd_++); }
 
  private:
+  void sendBody(uint16_t op, const uint8_t* body, size_t len, bool markEncrypted) {
+    std::vector<Bytes> frames = buildFrames(op, body, len, markEncrypted, txSeq_);
+    for (size_t i = 0; i < frames.size(); i++) queue_.push_back(frames[i]);
+  }
+
   void send(uint16_t op, const uint8_t* payload, size_t len, bool encrypt) {
     Bytes body(payload, payload + len);
     if (encrypt) {
@@ -258,7 +288,12 @@ class SimBulb : public Transport {
         TEST_ASSERT_EQUAL_HEX8_ARRAY(BOND_PLAIN, plain, 8);
         uint8_t result[4] = {0, 0, 0, (uint8_t)(pairingMode ? 0 : 10)};
         send(OP_BOND_RESULT, result, 4, true);
-        if (pairingMode) send(OP_BOND_KEYS, bondKeys_, 64, true);
+        if (pairingMode && keysAtConnect == 0) send(OP_BOND_KEYS, bondKeys_, 64, true);
+        if (pairingMode && keysAtConnect != 0) {
+          uint8_t note[12] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
+          send(OP_CERT, note, sizeof(note), false);
+        }
+        if (pairingMode) pairingMode = false;
         break;
       }
       case OP_DP_QUERY: {
@@ -279,7 +314,11 @@ class SimBulb : public Transport {
           // Anything else (e.g. unknown tokens) is ignored, like the real light.
           uint8_t plain[64];
           int n = aesDecrypt(sessionKey_, MAIN_IV, f.raw.data(), f.raw.size(), plain);
-          if (n <= 0 || plain[0] != '[') break;
+          if (n <= 0 || plain[0] != '[') {
+            uint8_t no[4] = {0, 0, 0, 3};
+            if (rejectWrongAuth) send(OP_BOND_RESULT, no, 4, true);
+            break;
+          }
           std::string st = on ? "{\"d1\":1,\"d2\":0,\"d3\":640,\"d4\":200}" : "{\"d1\":0,\"d2\":0,\"d3\":640,\"d4\":200}";
           Bytes b(st.begin(), st.end());
           b.push_back(0);
@@ -390,6 +429,84 @@ void test_sim_wrong_keys() {
   TEST_ASSERT_TRUE(s.lastError().size() > 0);
 }
 
+static void credsFrom(const KeyCandidate& k, Credentials& c) {
+  parseMac(SIM_MAC, c.mac);
+  tokensFromBondPayload(k.blob, 64, c);
+}
+
+// The light sends its keys only when the link opens (as in a real log), and
+// rejects wrong tokens with code 3.
+void test_sim_keys_pushed_at_connect() {
+  SimBulb bulb;
+  bulb.keysAtConnect = 1;
+  bulb.rejectWrongAuth = true;
+  Session s(bulb);
+  uint8_t mac[6];
+  parseMac(SIM_MAC, mac);
+
+  bulb.connect();
+  s.begin(mac);
+  TEST_ASSERT_TRUE(s.discover(nullptr));
+  Credentials creds;
+  TEST_ASSERT_EQUAL((int)BondStatus::OK, (int)s.bond(creds));
+  std::vector<KeyCandidate> c = s.keyCandidates(false);
+  TEST_ASSERT_EQUAL(1, (int)c.size());
+  TEST_ASSERT_FALSE(c[0].afterBond);
+  TEST_ASSERT_EQUAL_HEX8_ARRAY(bulb.bondKeys(), c[0].blob, 64);
+  TEST_ASSERT_EQUAL_HEX8_ARRAY(bulb.bondKeys(), creds.hs, 16);
+
+  // Fresh connection: the paired light sends a different 0x2100; the stored keys work.
+  bulb.connect();
+  s.begin(mac);
+  TEST_ASSERT_TRUE(s.discover(nullptr));
+  Credentials bad;
+  credsFrom(s.keyCandidates(true)[0], bad);
+  TEST_ASSERT_EQUAL((int)AuthResult::REJECTED, (int)s.checkAuth(bad));
+
+  bulb.connect();
+  s.begin(mac);
+  TEST_ASSERT_TRUE(s.discover(nullptr));
+  TEST_ASSERT_EQUAL((int)AuthResult::ACCEPTED, (int)s.checkAuth(creds));
+  TEST_ASSERT_TRUE(s.sendDp("{\"d1\":1}"));
+  TEST_ASSERT_TRUE(bulb.on);
+}
+
+// The keys are the decrypted content: the raw copy comes first and is rejected,
+// the decrypted copy is accepted.
+void test_sim_keys_decrypted_candidate() {
+  SimBulb bulb;
+  bulb.keysAtConnect = 2;
+  bulb.rejectWrongAuth = true;
+  Session s(bulb);
+  uint8_t mac[6];
+  parseMac(SIM_MAC, mac);
+
+  bulb.connect();
+  s.begin(mac);
+  TEST_ASSERT_TRUE(s.discover(nullptr));
+  Credentials creds;
+  TEST_ASSERT_EQUAL((int)BondStatus::OK, (int)s.bond(creds));
+  std::vector<KeyCandidate> c = s.keyCandidates(false);
+  TEST_ASSERT_EQUAL(2, (int)c.size());
+
+  int accepted = -1;
+  for (size_t i = 0; i < c.size(); i++) {
+    bulb.connect();
+    s.begin(mac);
+    TEST_ASSERT_TRUE(s.discover(nullptr));
+    Credentials k;
+    credsFrom(c[i], k);
+    AuthResult r = s.checkAuth(k);
+    if (r == AuthResult::ACCEPTED) {
+      accepted = (int)i;
+      break;
+    }
+    TEST_ASSERT_EQUAL((int)AuthResult::REJECTED, (int)r);
+  }
+  TEST_ASSERT_EQUAL(1, accepted);
+  TEST_ASSERT_EQUAL_HEX8_ARRAY(bulb.bondKeys(), c[1].blob, 64);
+}
+
 void test_sim_small_mtu() {
   SimBulb bulb;
   bulb.mtuPayload = 60;  // forces fragments of 50 bytes
@@ -420,5 +537,7 @@ int main(int, char**) {
   RUN_TEST(test_sim_already_paired);
   RUN_TEST(test_sim_wrong_keys);
   RUN_TEST(test_sim_small_mtu);
+  RUN_TEST(test_sim_keys_pushed_at_connect);
+  RUN_TEST(test_sim_keys_decrypted_candidate);
   return UNITY_END();
 }
