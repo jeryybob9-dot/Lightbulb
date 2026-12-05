@@ -38,7 +38,7 @@ enum : uint16_t {
   OP_DP_STATE = 0x1103,      // encrypted answer (state JSON / auth)
   OP_ALT_ACK = 0xAAAA,       // alternative auth / bond answer
   OP_CERT = 0x2000,          // optional certificate push after hello
-  OP_BOND_KEYS = 0x2100,     // 64 bytes of per-bulb tokens pushed after bonding
+  OP_NOTICE = 0x2100,        // sent unasked when a client connects (not keys)
 };
 
 enum : uint8_t {
@@ -55,9 +55,6 @@ static const size_t FRAME_HEADER = 10;
 static const size_t DEFAULT_MAX_CHUNK = 128;
 
 // Static control tokens (same for every bulb) and the "light ack" answer.
-extern const uint8_t CTRL_C_TOKEN[16];
-extern const uint8_t CTRL_D_TOKEN[16];
-extern const uint8_t LIGHT_ACK[16];
 extern const uint8_t BOND_PLAIN[8];
 
 // CRC-16/ARC (reflected poly 0xA001, init 0).

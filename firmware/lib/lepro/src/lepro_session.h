@@ -1,14 +1,16 @@
 // One BLE connection to a Lepro light, independent of the BLE stack.
 //
-// Typical use:
+// Every connection, like the Lepro app:
 //   session.begin(mac);                 // after connecting + subscribing
-//   session.discover(&info);            // encrypted hello, sets session key
-//   session.bond(creds)                 // first time only: harvest tokens
-//   session.authenticate(creds);        // every connection
-//   session.sendDp("{\"d1\":1}");       // any number of commands ...
-//   session.commit(creds);              // ... each followed by a commit
+//   session.discover(&info);            // encrypted hello, sets the session key
+//   session.bond();                     // pairing request (0 = accepted)
+//   session.sendDp("{\"d1\":1}");       // any number of commands
+//
+// There are no per-bulb keys: everything is AES encrypted with a key derived
+// from the bulb's MAC address and a random number chosen in the hello. (The
+// "tokens" lepro-local stores are such messages recorded from one app session:
+// the pairing request and some state queries - see test_main.cpp.)
 #pragma once
-
 #include <stdint.h>
 
 #include <string>
@@ -18,7 +20,8 @@
 
 namespace lepro {
 
-// Everything needed to control one paired bulb.
+// The bulb a bridge is paired with. Only the MAC is used; the token fields are
+// kept so older saved pairings still load.
 struct Credentials {
   uint8_t mac[6] = {0};
   uint8_t hs[16] = {0};
@@ -27,9 +30,6 @@ struct Credentials {
   uint8_t ctrlC[16] = {0};
   uint8_t ctrlD[16] = {0};
 };
-
-// Splits the 64-byte 0x2100 bond payload into tokens (ctrl C/D are static).
-bool tokensFromBondPayload(const uint8_t* payload, size_t len, Credentials& out);
 
 // What the session needs from the BLE stack.
 class Transport {
@@ -53,10 +53,8 @@ struct SessionConfig {
   uint32_t sendDelayMs = 400;       // pause after every write (the app's pacing)
   uint32_t notifyTimeoutMs = 2500;  // wait for a dpValue ack
   uint32_t discoveryWaitMs = 1500;  // wait for the hello answer
-  uint32_t authWaitMs = 5000;       // wait for the handshake answer
-  uint32_t bondWaitMs = 4000;       // collect frames after a bond
-  uint32_t commitWaitMs = 1000;     // wait per commit token
-  uint8_t commitRounds = 3;         // CTRL_C / CTRL_D rounds per commit
+  uint32_t bondWaitMs = 5000;       // wait for the pairing answer
+  uint32_t afterBondMs = 600;       // collect the notifications that follow it
   size_t maxChunk = DEFAULT_MAX_CHUNK;
 };
 
@@ -66,21 +64,8 @@ struct DeviceInfo {
   Bytes payload;
 };
 
-enum class BondStatus { OK, NO_ANSWER, ALREADY_PAIRED, REJECTED, NO_KEYS, LINK_ERROR };
+enum class BondStatus { OK, NO_ANSWER, ALREADY_PAIRED, REJECTED, LINK_ERROR };
 const char* bondStatusText(BondStatus s);
-
-// A possible 64-byte key set (hs + auth16 + auth32) seen in a 0x2100 notification.
-// Lights differ in when they send it (right after pairing, or as soon as a client
-// connects) and whether it is used as sent or decrypted, so the bridge collects
-// every candidate and keeps the one the light accepts.
-struct KeyCandidate {
-  uint8_t blob[64];
-  std::string source;
-  bool afterBond = false;  // sent after the pairing request (vs. when the link opened)
-};
-
-// How the light answered the handshake tokens.
-enum class AuthResult { ACCEPTED, REJECTED, NO_ANSWER, LINK_ERROR };
 
 class Session {
  public:
@@ -92,22 +77,13 @@ class Session {
   void begin(const uint8_t mac[6]);
   // Sends the encrypted hello. Returns true if the light answered.
   bool discover(DeviceInfo* info = nullptr);
-  // Pairs with the light (must be in pairing mode) and fills `out` with the most
-  // likely key set (see keyCandidates() for the others).
-  BondStatus bond(Credentials& out, uint32_t* resultCode = nullptr);
-  // Every key set seen on this connection, most likely first. preferDecrypted
-  // orders a connect-time 0x2100 as decrypted-before-raw.
-  std::vector<KeyCandidate> keyCandidates(bool preferDecrypted) const;
-  // Sends the per-bulb handshake tokens and reports how the light answered.
-  AuthResult checkAuth(const Credentials& c);
-  // Same, as a bool (false also when the light rejects the tokens).
-  bool authenticate(const Credentials& c);
-  // Logs the contents of key/certificate notifications (pairing diagnostics).
+  // Sends the pairing request. A light in pairing mode accepts it (result 0);
+  // a light set up with another phone answers 10.
+  BondStatus bond(uint32_t* resultCode = nullptr);
+  // Logs what the light sends unasked (pairing diagnostics).
   void setVerbose(bool v) { verbose_ = v; }
   // Sends one encrypted data-point JSON and waits for every ack.
   bool sendDp(const std::string& json);
-  // The token sequence the app sends after each command.
-  void commit(const Credentials& c);
   // Asks for the current state; returns the JSON answer (best effort).
   bool queryState(std::string& json);
 
@@ -131,14 +107,6 @@ class Session {
   uint8_t sessionKey_[16] = {0};
   uint32_t sessionRand_ = 0;
   uint16_t seq_ = 0;
-  bool recording_ = false;
-  std::vector<Frame> recorded_;
-  struct KeyFrame {
-    Frame frame;
-    bool afterBond;
-  };
-  std::vector<KeyFrame> keyFrames_;  // 0x2100 notifications on this connection
-  bool bondAccepted_ = false;
   bool verbose_ = false;
   std::string err_;
   void logHex(const char* what, const Bytes& data, size_t maxBytes = 96);

@@ -80,8 +80,31 @@ void webBegin() {
   });
   server.on("/api/log", HTTP_GET, [] {
     if (!authorized()) return;
+    // Streamed in ~1 KB pieces: needs no large block of free memory.
+    struct Out {
+      char buf[1024];
+      size_t len = 0;
+      void flush() {
+        if (len) server.sendContent(buf, len);
+        len = 0;
+      }
+      void add(const char* s) {
+        size_t n = strlen(s);
+        if (len + n + 1 > sizeof(buf)) flush();
+        if (n + 1 > sizeof(buf)) n = sizeof(buf) - 1;
+        memcpy(buf + len, s, n);
+        len += n;
+        buf[len++] = '\n';
+      }
+    };
+    static Out out;
+    out.len = 0;
     server.sendHeader("Cache-Control", "no-store");
-    server.send(200, "text/plain; charset=utf-8", logDump());
+    server.setContentLength(CONTENT_LENGTH_UNKNOWN);
+    server.send(200, "text/plain; charset=utf-8", "");
+    logForEach([](const char* line, void*) { out.add(line); }, nullptr);
+    out.flush();
+    server.sendContent("");  // end of the chunked reply
   });
   server.onNotFound([] { server.send(404, "text/plain", "not found"); });
   server.begin();

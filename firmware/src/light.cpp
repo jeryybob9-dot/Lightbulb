@@ -237,7 +237,6 @@ void LightController::run() {
   ble_.begin(DEVICE_NAME);
   session_ = new lepro::Session(ble_, sessionLog);
   session_->config().sendDelayMs = LEPRO_SEND_DELAY_MS;
-  session_->config().commitRounds = LEPRO_COMMIT_ROUNDS;
 
   if (bulbStoreLoad(bulb_)) {
     Lock l(mu_);
@@ -455,25 +454,28 @@ void LightController::doPair(const String& address) {
     LOG("bulb pairing slot: %d (%s)", info.provisioning,
         info.provisioning == 6 ? "ready to pair" : info.provisioning == 7 ? "already set up" : "?");
   }
-  lepro::Credentials creds;
   uint32_t code = 0;
   session_->setVerbose(true);
-  lepro::BondStatus st = session_->bond(creds, &code);
-  std::vector<lepro::KeyCandidate> cands = session_->keyCandidates(false);
+  lepro::BondStatus st = session_->bond(&code);
   session_->setVerbose(false);
-  ble_.disconnect();
   if (st != lepro::BondStatus::OK) {
+    ble_.disconnect();
     String msg = String("Pairing failed: ") + lepro::bondStatusText(st);
     if (code != 0xffffffff) msg += String(" (code ") + code + ")";
     setError(msg);
     setLink(bulb_.paired ? LinkState::Idle : LinkState::NotPaired);
     return;
   }
+  std::string js;
+  if (session_->queryState(js)) {
+    LOG("pairing accepted; the bulb reports %s", js.c_str());
+  } else {
+    LOG("pairing accepted; the bulb did not report its state");
+  }
+  ble_.disconnect();
 
-  // Lights differ in which 0x2100 copy holds the keys, so try each one on a
-  // fresh connection and keep the one the light accepts.
-  bool verified = pickWorkingKeys(addr, type, mac, cands, creds);
-
+  lepro::Credentials creds;
+  memcpy(creds.mac, mac, 6);
   StoredBulb nb;
   nb.paired = true;
   nb.creds = creds;
@@ -493,78 +495,22 @@ void LightController::doPair(const String& address) {
     setMessage(status_, "Paired - testing control ...");
     touch();
   }
-  if (!verified) {
-    setError("Paired, but the light did not accept any of the keys it sent. "
-             "Copy the log and send it over.");
-    setLink(LinkState::Error);
-    return;
-  }
-  LOG("paired with %s, testing control", addr.c_str());
+  LOG("paired with %s, testing a new connection", addr.c_str());
+  delay(1000);
   String err;
   if (ensureSession(err)) {
-    Lock l(mu_);
-    status_.error = "";
-    setMessage(status_, "Paired! You can control the light now.");
-    touch();
+    {
+      Lock l(mu_);
+      status_.error = "";
+      setMessage(status_, "Paired! You can control the light now.");
+      touch();
+    }
     lastActivityMs_ = millis();
     stateQueried_ = true;
     readBulbState();
   } else {
-    setError("Paired, but the control handshake failed: " + err);
+    setError("Paired, but reconnecting failed: " + err);
   }
-}
-
-bool LightController::pickWorkingKeys(const String& addr, uint8_t type, const uint8_t mac[6],
-                                      std::vector<lepro::KeyCandidate>& cands,
-                                      lepro::Credentials& creds) {
-  const int kMaxTries = 6;
-  size_t i = 0;
-  for (int tries = 0; tries < kMaxTries && i < cands.size(); tries++) {
-    {
-      Lock l(mu_);
-      setMessage(status_, String("Paired - checking key set ") + (i + 1) + " ...");
-      touch();
-    }
-    delay(1000);
-    std::string e;
-    if (!ble_.connect(addr.c_str(), type, e)) {
-      LOG("key check: could not reconnect (%s)", e.c_str());
-      continue;  // same key set again on the next try
-    }
-    session_->begin(mac);
-    session_->setVerbose(tries == 0);  // show what a paired light sends once
-    lepro::DeviceInfo info;
-    session_->discover(&info);
-    session_->setVerbose(false);
-    // A paired light may push its keys again when a client connects.
-    std::vector<lepro::KeyCandidate> more = session_->keyCandidates(true);
-    for (size_t m = 0; m < more.size() && cands.size() < 10; m++) {
-      bool dup = false;
-      for (size_t k = 0; k < cands.size() && !dup; k++) dup = memcmp(cands[k].blob, more[m].blob, 64) == 0;
-      if (!dup) cands.push_back(more[m]);
-    }
-
-    lepro::Credentials c;
-    memcpy(c.mac, mac, 6);
-    lepro::tokensFromBondPayload(cands[i].blob, 64, c);
-    lepro::AuthResult r = session_->checkAuth(c);
-    const char* what = r == lepro::AuthResult::ACCEPTED   ? "accepted"
-                       : r == lepro::AuthResult::REJECTED ? "rejected"
-                       : r == lepro::AuthResult::NO_ANSWER ? "no answer"
-                                                           : "link lost";
-    LOG("key set %u of %u (%s): %s", (unsigned)(i + 1), (unsigned)cands.size(), cands[i].source.c_str(),
-        what);
-    if (r == lepro::AuthResult::ACCEPTED) {
-      creds = c;
-      sessionReady_ = true;  // this connection is already authenticated
-      lastActivityMs_ = millis();
-      setLink(LinkState::Connected);
-      return true;
-    }
-    ble_.disconnect();
-    if (r != lepro::AuthResult::LINK_ERROR) i++;
-  }
-  return false;
 }
 
 bool LightController::ensureSession(String& err) {
@@ -602,8 +548,23 @@ bool LightController::ensureSession(String& err) {
     status_.mtu = ble_.mtu();
     status_.rssi = ble_.rssi();
   }
-  if (!session_->authenticate(bulb_.creds)) {
-    err = session_->lastError().c_str();
+  // Like the app: a pairing request on every connection.
+  uint32_t code = 0;
+  lepro::BondStatus st = session_->bond(&code);
+  if (st == lepro::BondStatus::ALREADY_PAIRED) {
+    // Some lights may still take commands; check before giving up.
+    std::string js;
+    if (session_->queryState(js)) {
+      LOG("the bulb answered 10 (paired elsewhere) but reports its state - carrying on");
+    } else {
+      err = "the bulb is paired with another phone or bridge (code 10). Switch it off and on 4 "
+            "times until it blinks, then tap Pair again.";
+      closeSession();
+      setLink(LinkState::Error);
+      return false;
+    }
+  } else if (st != lepro::BondStatus::OK) {
+    err = String(lepro::bondStatusText(st)) + (code != 0xffffffff ? String(" (code ") + code + ")" : "");
     closeSession();
     setLink(LinkState::Error);
     return false;
@@ -737,7 +698,6 @@ void LightController::syncState() {
   for (int attempt = 0; attempt < 2 && !ok; attempt++) {
     if (!ensureSession(err)) break;
     if (session_->sendDp(json)) {
-      session_->commit(bulb_.creds);
       ok = true;
     } else {
       err = session_->lastError().c_str();

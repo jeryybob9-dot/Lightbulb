@@ -8,5 +8,7 @@ void logPrintf(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
 void logLine(const char* msg);
 // All buffered lines, oldest first, separated by '\n'.
 String logDump();
+// Calls fn for every stored line, oldest first.
+void logForEach(void (*fn)(const char* line, void* ctx), void* ctx);
 
 #define LOG(...) logPrintf(__VA_ARGS__)

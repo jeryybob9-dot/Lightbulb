@@ -239,18 +239,18 @@ all month uses about 45,000, so a bridge and a phone stay well inside it.
 4. A list appears. Your bulb is usually at the top with a **LEPRO?** tag; its
    name often starts with **LP**. If there are several, choose the one with the
    strongest signal (the number closest to 0, e.g. `-45 dBm`).
-5. Tap **Pair** next to it and wait. This can take up to a minute: after
-   pairing, the bridge reconnects a few times to work out which key the bulb
-   accepts ("checking key set 1 ..."). Then:
+5. Tap **Pair** next to it and wait about 20 seconds. The bridge pairs, then
+   reconnects once to check that the bulb accepts it again. Then:
    - **"Paired! You can control the light now."** Go to step 6.
    - **"Pairing failed: … already paired"**: put the bulb in pairing mode by
      switching it **off and on at the wall 4 times**, about 2 seconds each time,
      until it **blinks**. Then straight away tap **Find bulbs** and **Pair** again.
      - If it is still refused: in the Lepro app, delete or remove the bulb (this
        resets it). Do the 4× off/on again, then pair from the bridge.
-   - **"Paired, but the light did not accept any of the keys it sent"**: tap
-     **Show log**, copy everything in the log box and send it to me. The log
-     shows what the bulb sent, so I can fix the bridge for your bulb.
+   - **"Paired, but reconnecting failed: …"**: tap **Show log**, copy
+     everything in the log box and send it to me. If the log box doesn't load,
+     open **`http://lepro-bridge.local/api/log`** in the browser instead (or
+     `http://` + the bridge's IP + `/api/log`); it shows the same log as plain text.
    - **"did not answer the Lepro hello"** or **"Lepro service was not found"**:
      your bulb may speak a different protocol. Tap **Advanced → Diagnose
      Bluetooth**, wait 10 seconds, tap **Show log**, copy everything in the log

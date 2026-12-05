@@ -49,11 +49,6 @@ void bulbStoreForget() {
   }
 }
 
-static bool hexField(JsonVariantConst v, uint8_t* out, size_t len) {
-  const char* s = v.as<const char*>();
-  return s && lepro::fromHex(s, out, len);
-}
-
 bool bulbStoreParseImport(const char* json, StoredBulb& out, String& err) {
   JsonDocument doc;
   if (deserializeJson(doc, json)) {
@@ -65,15 +60,8 @@ bool bulbStoreParseImport(const char* json, StoredBulb& out, String& err) {
     err = "missing or bad \"mac\"";
     return false;
   }
-  JsonVariantConst t = doc["tokens"];
-  if (t.isNull()) t = doc.as<JsonVariantConst>();
-  if (!hexField(t["hs"], out.creds.hs, 16) || !hexField(t["auth_16"], out.creds.auth16, 16) ||
-      !hexField(t["auth_32"], out.creds.auth32, 32)) {
-    err = "tokens hs (16 bytes), auth_16 (16 bytes) and auth_32 (32 bytes) are required as hex";
-    return false;
-  }
-  if (!hexField(t["ctrl_c"], out.creds.ctrlC, 16)) memcpy(out.creds.ctrlC, lepro::CTRL_C_TOKEN, 16);
-  if (!hexField(t["ctrl_d"], out.creds.ctrlD, 16)) memcpy(out.creds.ctrlD, lepro::CTRL_D_TOKEN, 16);
+  // Tokens from lepro-local are not needed (the bridge pairs on every
+  // connection); only the address is used.
   out.addrType = doc["addr_type"] | 0;
   out.name = (const char*)(doc["name"] | "imported");
   out.paired = true;

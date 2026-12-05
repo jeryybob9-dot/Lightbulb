@@ -81,9 +81,6 @@
 #define CT_INVERT 0
 
 // ------------------------------------------------------------- Advanced ---
-// Pause after every Bluetooth write (ms) and how many times the app's
-// "commit" tokens are repeated after each command. The defaults copy the
-// official app; lower values make the light react faster if your bulb
-// copes with it.
+// Pause after every Bluetooth write (ms). The default copies the official
+// app; a lower value makes the light react faster if your bulb copes with it.
 #define LEPRO_SEND_DELAY_MS 400
-#define LEPRO_COMMIT_ROUNDS 3

@@ -33,8 +33,13 @@ void MqttLink::begin() {
   // certificate works (EMQX, HiveMQ, ...) without pasting certificates.
   tls_.useBuiltinCACertBundle();
 #endif
+  // The defaults (30 s to connect, 120 s for the TLS handshake) could freeze
+  // the web page for minutes when the network or memory is short.
+  tls_.setConnectionTimeout(8000);
+  tls_.setHandshakeTimeout(12);
   client_.setClient(tls_);
 #else
+  plain_.setConnectionTimeout(8000);
   client_.setClient(plain_);
 #endif
   client_.setServer(MQTT_HOST, MQTT_PORT);

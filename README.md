@@ -142,13 +142,13 @@ the upload starts.
 
 Notes:
 
-- The pairing keys are saved in the ESP32's flash and survive reboots and power cuts.
+- The pairing is saved in the ESP32's flash and survives reboots and power cuts.
 - A Bluetooth bulb usually accepts only **one connection at a time**. If the
   official Lepro app is connected, the bridge cannot connect, and the other way
   round. By default the bridge disconnects after 60 seconds without commands, so
   the Lepro app can still be used in between.
-- Re-pairing a reset bulb with the Lepro app may stop the bridge's keys from
-  working. If that happens, pair the bridge again.
+- Re-pairing a reset bulb with the Lepro app may make it refuse the bridge
+  ("paired with another phone or bridge"). If that happens, pair the bridge again.
 
 ## 5. Put the phone app online (control from anywhere)
 
@@ -233,9 +233,9 @@ With `pio device monitor` open, type `help`. Useful commands: `status`, `on`,
 | `the Lepro service was not found` | Your bulb uses a different Bluetooth layout. Tap **Diagnose Bluetooth**, then **Show log**, and keep the service/characteristic list: it is what is needed to add support. |
 | `did not answer the Lepro hello` when pairing | Same as above: the bulb probably speaks a different protocol. Run **Diagnose**. |
 | `Pairing failed: … already paired` | Put the bulb in pairing mode (off/on 4×) and pair again straight away. |
-| `did not answer the handshake (wrong keys?)` | The bulb was reset or re-added in the Lepro app. Pair again. |
+| `paired with another phone or bridge (code 10)` | The bulb was reset or re-added in the Lepro app. Pair again. |
 | Warm and cool are swapped | Set `CT_INVERT 1`. |
-| Reacts slowly | The first command after an idle disconnect has to reconnect first. Set `BULB_KEEP_CONNECTED 1` to stay connected (the Lepro app then can't connect). You can also try `LEPRO_SEND_DELAY_MS 150` and `LEPRO_COMMIT_ROUNDS 1`. |
+| Reacts slowly | The first command after an idle disconnect has to reconnect first. Set `BULB_KEEP_CONNECTED 1` to stay connected (the Lepro app then can't connect). You can also try `LEPRO_SEND_DELAY_MS 150`. |
 | `MQTT: connect failed (state -2)` | Network or TLS problem: check `MQTT_HOST`, port 8883 and `MQTT_TLS 1`, and that the broker isn't paused. If a `TLS error` line mentions the certificate, set `MQTT_CA_CERT` to the broker's CA. |
 | `MQTT: connect failed (state 4/5)` | Wrong broker username or password, or missing permissions. |
 | App says *Broker offline* | Check the broker address and the phone credentials (gear icon). |
@@ -259,7 +259,7 @@ docs/index.html              phone app (also embedded into the firmware at build
 firmware/platformio.ini      build settings for ESP32 / S3 / C3 + host tests
 firmware/include/            bridge_config.example.h -> copy to bridge_config.h
 firmware/lib/lepro/          Lepro BLE protocol: AES session keys, framing,
-                             pairing, auth, commands (no ESP32 dependencies)
+                             pairing, commands (no ESP32 dependencies)
 firmware/src/ble_link.*      NimBLE Bluetooth link
 firmware/src/light.*         background task: keeps the bulb in sync, fades, pairing
 firmware/src/scheduler.*     schedules (stored in flash, run from the NTP clock)
@@ -285,8 +285,12 @@ All of this comes from lepro-local's reverse engineering.
 - Encryption: AES-128-CBC. The key comes from the last three bytes of the bulb's
   MAC. Each connection mixes a random number into the key, sent to the bulb in an
   encrypted "hello".
-- Pairing (`requestBond`) makes the bulb send 64 bytes of per-bulb tokens. Each
-  later connection replays them as a handshake.
+- Every connection sends an encrypted pairing request (`requestBond`), like the
+  app. In pairing mode the bulb accepts it (result 0); a bulb set up with
+  another phone answers 10. There are no per-bulb
+  keys. The "tokens" lepro-local stores are messages recorded from one app
+  session (the pairing request and state queries), encrypted with that session's
+  key.
 - Commands are Tuya-style data points sent as encrypted JSON:
   - `d1` power
   - `d2` mode (0 white, 1 colour)

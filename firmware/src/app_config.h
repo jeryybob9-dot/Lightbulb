@@ -75,9 +75,6 @@
 #ifndef LEPRO_SEND_DELAY_MS
 #define LEPRO_SEND_DELAY_MS 400
 #endif
-#ifndef LEPRO_COMMIT_ROUNDS
-#define LEPRO_COMMIT_ROUNDS 3
-#endif
 #ifndef MQTT_HOST
 #define MQTT_HOST ""
 #endif
