@@ -15,7 +15,7 @@ const char* bondStatusText(BondStatus s) {
     case BondStatus::NO_ANSWER:
       return "the light did not answer the pairing request";
     case BondStatus::ALREADY_PAIRED:
-      return "the light is paired with another phone or bridge (put it in pairing mode first)";
+      return "the light refused the pairing request (code 10: not in pairing mode)";
     case BondStatus::REJECTED:
       return "the light rejected the pairing request";
     case BondStatus::LINK_ERROR:
@@ -209,26 +209,57 @@ bool Session::sendDp(const std::string& json) {
   return sendMessage(OP_DP_VALUE, enc.data(), n, true, true);
 }
 
+int Session::checkIn() {
+  uint8_t enc[16];
+  size_t n = aesEncrypt(sessionKey_, MAIN_IV, BOND_PLAIN, sizeof(BOND_PLAIN), enc);
+  if (!sendMessage(OP_DP_QUERY, enc, n, false, false)) return LINK_LOST;
+  static const uint16_t ops[] = {OP_BOND_RESULT, OP_ALT_ACK, OP_DP_STATE};
+  Frame f;
+  if (!waitFor(ops, 3, cfg_.bondWaitMs, &f)) {
+    logf("check-in: no answer");
+    return NO_ANSWER;
+  }
+  int code = 0;
+  if (f.decrypted && f.payload.size() >= 4) {
+    code = (int)(((uint32_t)f.payload[0] << 24) | ((uint32_t)f.payload[1] << 16) |
+                 ((uint32_t)f.payload[2] << 8) | f.payload[3]);
+  }
+  logf("check-in answer op %04x code %d payload %s", f.opcode, code,
+       toHex(f.payload.data(), f.payload.size() > 16 ? 16 : f.payload.size()).c_str());
+  return code;
+}
+
 bool Session::queryState(std::string& json) {
+  if (queryOnce(queryFlagged_, json)) return true;
+  if (!queryOnce(!queryFlagged_, json)) return false;
+  queryFlagged_ = !queryFlagged_;
+  logf("state query works with header %s", queryFlagged_ ? "0x54" : "0x50");
+  return true;
+}
+
+bool Session::queryOnce(bool flagged, std::string& json) {
   static const char* query = "[\"d1\",\"d2\",\"d3\",\"d4\",\"d5\"]";
   Bytes plain(query, query + strlen(query));
   plain.push_back(0);
   Bytes enc(plain.size() + 16);
   size_t n = aesEncrypt(sessionKey_, MAIN_IV, plain.data(), plain.size(), enc.data());
-  if (!sendMessage(OP_DP_QUERY, enc.data(), n, true, false)) return false;
+  if (!sendMessage(OP_DP_QUERY, enc.data(), n, flagged, false)) return false;
 
   uint32_t start = t_.nowMs();
   for (;;) {
     uint32_t elapsed = t_.nowMs() - start;
     if (elapsed >= cfg_.notifyTimeoutMs) return false;
     Frame f;
-    const uint16_t op = OP_DP_STATE;
-    if (!waitFor(&op, 1, cfg_.notifyTimeoutMs - elapsed, &f)) return false;
-    if (f.decrypted && !f.payload.empty() && f.payload[0] == '{') {
+    static const uint16_t ops[] = {OP_DP_STATE, OP_BOND_RESULT, OP_ALT_ACK};
+    if (!waitFor(ops, 3, cfg_.notifyTimeoutMs - elapsed, &f)) return false;
+    if (f.opcode == OP_DP_STATE && f.decrypted && !f.payload.empty() && f.payload[0] == '{') {
       json.assign(f.payload.begin(), f.payload.end());
       while (!json.empty() && json.back() == '\0') json.pop_back();
       return true;
     }
+    logf("state query answered op %04x %s", f.opcode,
+         toHex(f.payload.data(), f.payload.size() > 16 ? 16 : f.payload.size()).c_str());
+    if (f.opcode != OP_DP_STATE) return false;  // a result code: refused
   }
 }
 

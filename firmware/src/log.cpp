@@ -6,7 +6,7 @@
 #include <time.h>
 
 namespace {
-const int kLines = 80;
+const int kLines = 64;
 const int kLineLen = 128;
 char gLines[kLines][kLineLen];
 int gHead = 0;        // next slot to write

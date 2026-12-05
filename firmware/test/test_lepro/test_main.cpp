@@ -201,10 +201,11 @@ void test_dp_json() {
 
 static const char* SIM_MAC = "A4:C1:38:12:34:56";
 
-// Behaves like the real light as far as it is known: a pairing request is
-// accepted in pairing mode (0) or from the client it was paired with, and
-// answered 10 otherwise. Commands and state queries are only taken after an
-// accepted pairing request on the same connection.
+// Behaves like the real light as far as it is known: the pairing request
+// (0x1002) is accepted in pairing mode (0) and answered 10 otherwise. The same
+// message on the command channel (check-in, 0x1102) is accepted any time.
+// Commands and state queries are only taken after one of the two (an
+// assumption: the bridge always sends the check-in, so it does no harm).
 class SimBulb : public Transport {
  public:
   SimBulb() {
@@ -214,8 +215,8 @@ class SimBulb : public Transport {
 
   // Bulb behaviour switches.
   bool pairingMode = true;
-  bool pairedWithUs = false;
   bool answerHello = true;
+  bool queriesNeedFlag = false;  // answer state queries only with header 0x54
   size_t mtuPayload = 182;
 
   // What the bulb saw.
@@ -308,9 +309,8 @@ class SimBulb : public Transport {
           result(3);
           break;
         }
-        if (pairingMode || pairedWithUs) {
+        if (pairingMode) {
           pairingMode = false;
-          pairedWithUs = true;
           accepted_ = true;
           result(0);
           uint8_t note[12] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
@@ -321,14 +321,20 @@ class SimBulb : public Transport {
         break;
       }
       case OP_DP_QUERY: {
-        // getDpState: encrypted JSON key list.
         uint8_t plain[64];
         int n = aesDecrypt(sessionKey_, MAIN_IV, f.raw.data(), f.raw.size(), plain);
+        if (n == 8 && memcmp(plain, BOND_PLAIN, 8) == 0) {  // check-in
+          accepted_ = true;
+          result(0);
+          break;
+        }
+        // getDpState: encrypted JSON key list.
         if (n <= 0 || plain[0] != '[') {
           result(3);
           break;
         }
         if (!accepted_) break;
+        if (queriesNeedFlag && f.magic != MAGIC_SINGLE_ENC) break;
         std::string st = on ? "{\"d1\":1,\"d2\":0,\"d3\":640,\"d4\":200}" : "{\"d1\":0,\"d2\":0,\"d3\":640,\"d4\":200}";
         Bytes b(st.begin(), st.end());
         b.push_back(0);
@@ -376,7 +382,7 @@ void test_sim_pair_and_control() {
   SimBulb bulb;
   Session s(bulb);
 
-  // Pair.
+  // Pair (pairing mode).
   DeviceInfo info;
   connectSim(bulb, s, &info);
   TEST_ASSERT_EQUAL(6, info.provisioning);
@@ -386,10 +392,11 @@ void test_sim_pair_and_control() {
   std::string state;
   TEST_ASSERT_TRUE(s.queryState(state));
 
-  // New connection: pairing request again, then control.
+  // New connection: check-in, then control. A second pairing request is refused.
   connectSim(bulb, s, &info);
   TEST_ASSERT_EQUAL(7, info.provisioning);
-  TEST_ASSERT_EQUAL((int)BondStatus::OK, (int)s.bond());
+  TEST_ASSERT_EQUAL((int)BondStatus::ALREADY_PAIRED, (int)s.bond());
+  TEST_ASSERT_EQUAL(0, s.checkIn());
   TEST_ASSERT_TRUE(s.sendDp("{\"d1\":1}"));
   TEST_ASSERT_TRUE(bulb.on);
 
@@ -410,30 +417,57 @@ void test_sim_pair_and_control() {
   TEST_ASSERT_FALSE(bulb.on);
 }
 
+// A light set up with the Lepro app: no pairing mode needed, check-in is enough.
+void test_sim_check_in_without_pairing_mode() {
+  SimBulb bulb;
+  bulb.pairingMode = false;
+  Session s(bulb);
+  connectSim(bulb, s);
+  TEST_ASSERT_EQUAL(0, s.checkIn());
+  std::string state;
+  TEST_ASSERT_TRUE(s.queryState(state));
+  TEST_ASSERT_TRUE(s.sendDp("{\"d1\":1}"));
+  TEST_ASSERT_TRUE(bulb.on);
+}
+
 void test_sim_already_paired() {
   SimBulb bulb;
-  bulb.pairingMode = false;  // set up with another phone
+  bulb.pairingMode = false;
   Session s(bulb);
   connectSim(bulb, s);
   uint32_t code = 0;
   TEST_ASSERT_EQUAL((int)BondStatus::ALREADY_PAIRED, (int)s.bond(&code));
   TEST_ASSERT_EQUAL(10, code);
-  TEST_ASSERT_FALSE(s.sendDp("{\"d1\":1}"));
-  TEST_ASSERT_FALSE(bulb.on);
 }
 
-// Without the pairing request on a connection the light ignores commands.
-void test_sim_commands_need_pairing_request() {
+// Without a check-in (or pairing) on the connection the simulated light
+// ignores commands.
+void test_sim_commands_need_check_in() {
   SimBulb bulb;
   bulb.pairingMode = false;
-  bulb.pairedWithUs = true;
   Session s(bulb);
   connectSim(bulb, s);
   TEST_ASSERT_FALSE(s.sendDp("{\"d1\":1}"));
   connectSim(bulb, s);
-  TEST_ASSERT_EQUAL((int)BondStatus::OK, (int)s.bond());
+  TEST_ASSERT_EQUAL(0, s.checkIn());
   TEST_ASSERT_TRUE(s.sendDp("{\"d1\":1}"));
   TEST_ASSERT_TRUE(bulb.on);
+}
+
+// State queries go out with header 0x50 like lepro-local; a light that wants
+// 0x54 is still read, and the working variant is remembered.
+void test_sim_state_query_header_fallback() {
+  SimBulb bulb;
+  bulb.pairingMode = false;
+  bulb.queriesNeedFlag = true;
+  Session s(bulb);
+  connectSim(bulb, s);
+  TEST_ASSERT_EQUAL(0, s.checkIn());
+  std::string state;
+  TEST_ASSERT_TRUE(s.queryState(state));
+  int before = bulb.writes;
+  TEST_ASSERT_TRUE(s.queryState(state));
+  TEST_ASSERT_EQUAL(before + 1, bulb.writes);  // straight to the working variant
 }
 
 void test_sim_small_mtu() {
@@ -441,9 +475,7 @@ void test_sim_small_mtu() {
   bulb.mtuPayload = 60;  // forces fragments of 50 bytes
   Session s(bulb);
   connectSim(bulb, s);
-  TEST_ASSERT_EQUAL((int)BondStatus::OK, (int)s.bond());
-  connectSim(bulb, s);
-  TEST_ASSERT_EQUAL((int)BondStatus::OK, (int)s.bond());
+  TEST_ASSERT_EQUAL(0, s.checkIn());
   TEST_ASSERT_TRUE(s.sendDp("{\"d1\":1,\"d2\":1,\"d3\":1000,\"d5\":\"000003E803E8\"}"));
   TEST_ASSERT_TRUE(bulb.on);
 }
@@ -459,8 +491,10 @@ int main(int, char**) {
   RUN_TEST(test_dp_json);
   RUN_TEST(test_reference_tokens_are_session_messages);
   RUN_TEST(test_sim_pair_and_control);
+  RUN_TEST(test_sim_check_in_without_pairing_mode);
   RUN_TEST(test_sim_already_paired);
-  RUN_TEST(test_sim_commands_need_pairing_request);
+  RUN_TEST(test_sim_commands_need_check_in);
+  RUN_TEST(test_sim_state_query_header_fallback);
   RUN_TEST(test_sim_small_mtu);
   return UNITY_END();
 }

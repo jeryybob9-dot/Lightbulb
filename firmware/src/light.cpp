@@ -443,36 +443,34 @@ void LightController::doPair(const String& address) {
     return;
   }
   session_->begin(mac);
+  session_->setVerbose(true);
   lepro::DeviceInfo info;
   if (!session_->discover(&info)) {
+    session_->setVerbose(false);
     ble_.disconnect();
     setError("Pairing: the device did not answer the Lepro hello. Is this the bulb?");
     setLink(bulb_.paired ? LinkState::Idle : LinkState::NotPaired);
     return;
   }
   if (info.provisioning >= 0) {
-    LOG("bulb pairing slot: %d (%s)", info.provisioning,
-        info.provisioning == 6 ? "ready to pair" : info.provisioning == 7 ? "already set up" : "?");
+    LOG("bulb setup state: %d (%s)", info.provisioning,
+        info.provisioning == 6 ? "waiting to be added" : info.provisioning == 7 ? "set up in the Lepro app" : "?");
   }
-  uint32_t code = 0;
-  session_->setVerbose(true);
-  lepro::BondStatus st = session_->bond(&code);
+  // Like the app on every connection: check in, then talk. If the light
+  // doesn't respond, try the real pairing request (works in pairing mode).
+  bool works = tryControl(true);
+  if (!works) {
+    uint32_t code = 0;
+    lepro::BondStatus st = session_->bond(&code);
+    if (st == lepro::BondStatus::OK) works = tryControl(false);
+  }
   session_->setVerbose(false);
-  if (st != lepro::BondStatus::OK) {
-    ble_.disconnect();
-    String msg = String("Pairing failed: ") + lepro::bondStatusText(st);
-    if (code != 0xffffffff) msg += String(" (code ") + code + ")";
-    setError(msg);
+  ble_.disconnect();
+  if (!works) {
+    setError("Pairing failed: the bulb answered but ignored commands. Copy the log and send it over.");
     setLink(bulb_.paired ? LinkState::Idle : LinkState::NotPaired);
     return;
   }
-  std::string js;
-  if (session_->queryState(js)) {
-    LOG("pairing accepted; the bulb reports %s", js.c_str());
-  } else {
-    LOG("pairing accepted; the bulb did not report its state");
-  }
-  ble_.disconnect();
 
   lepro::Credentials creds;
   memcpy(creds.mac, mac, 6);
@@ -492,25 +490,42 @@ void LightController::doPair(const String& address) {
     status_.bulbAddress = addr;
     status_.bulbName = name;
     appliedVersion_ = desiredVersion_;  // drop anything queued before pairing
-    setMessage(status_, "Paired - testing control ...");
+    setMessage(status_, "Paired - testing a new connection ...");
     touch();
   }
   LOG("paired with %s, testing a new connection", addr.c_str());
   delay(1000);
   String err;
-  if (ensureSession(err)) {
-    {
-      Lock l(mu_);
-      status_.error = "";
-      setMessage(status_, "Paired! You can control the light now.");
-      touch();
-    }
-    lastActivityMs_ = millis();
-    stateQueried_ = true;
-    readBulbState();
-  } else {
+  if (!ensureSession(err)) {
     setError("Paired, but reconnecting failed: " + err);
+    return;
   }
+  lastActivityMs_ = millis();
+  if (tryControl(false)) {
+    stateQueried_ = true;
+    Lock l(mu_);
+    status_.error = "";
+    setMessage(status_, "Paired! You can control the light now.");
+    touch();
+  } else {
+    setError("Paired, but the bulb ignored commands on a new connection. Copy the log and send it over.");
+  }
+}
+
+bool LightController::tryControl(bool checkIn) {
+  if (checkIn) session_->checkIn();
+  std::string js;
+  if (session_->queryState(js)) {
+    LOG("the bulb reports %s", js.c_str());
+    return true;
+  }
+  // No state answer: a harmless test command (on) shows whether it listens.
+  if (session_->sendDp("{\"d1\":1}")) {
+    LOG("the bulb took a test command (switched on)");
+    return true;
+  }
+  LOG("the bulb ignored a test command");
+  return false;
 }
 
 bool LightController::ensureSession(String& err) {
@@ -548,23 +563,10 @@ bool LightController::ensureSession(String& err) {
     status_.mtu = ble_.mtu();
     status_.rssi = ble_.rssi();
   }
-  // Like the app: a pairing request on every connection.
-  uint32_t code = 0;
-  lepro::BondStatus st = session_->bond(&code);
-  if (st == lepro::BondStatus::ALREADY_PAIRED) {
-    // Some lights may still take commands; check before giving up.
-    std::string js;
-    if (session_->queryState(js)) {
-      LOG("the bulb answered 10 (paired elsewhere) but reports its state - carrying on");
-    } else {
-      err = "the bulb is paired with another phone or bridge (code 10). Switch it off and on 4 "
-            "times until it blinks, then tap Pair again.";
-      closeSession();
-      setLink(LinkState::Error);
-      return false;
-    }
-  } else if (st != lepro::BondStatus::OK) {
-    err = String(lepro::bondStatusText(st)) + (code != 0xffffffff ? String(" (code ") + code + ")" : "");
+  // Like the app on every connection. Any answer will do: commands report
+  // their own failures.
+  if (session_->checkIn() == lepro::Session::LINK_LOST) {
+    err = "Bluetooth write failed";
     closeSession();
     setLink(LinkState::Error);
     return false;

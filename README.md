@@ -147,8 +147,8 @@ Notes:
   official Lepro app is connected, the bridge cannot connect, and the other way
   round. By default the bridge disconnects after 60 seconds without commands, so
   the Lepro app can still be used in between.
-- Re-pairing a reset bulb with the Lepro app may make it refuse the bridge
-  ("paired with another phone or bridge"). If that happens, pair the bridge again.
+- If the bulb is reset or re-added in the Lepro app and the bridge stops
+  working, pair the bridge again.
 
 ## 5. Put the phone app online (control from anywhere)
 
@@ -233,7 +233,7 @@ With `pio device monitor` open, type `help`. Useful commands: `status`, `on`,
 | `the Lepro service was not found` | Your bulb uses a different Bluetooth layout. Tap **Diagnose Bluetooth**, then **Show log**, and keep the service/characteristic list: it is what is needed to add support. |
 | `did not answer the Lepro hello` when pairing | Same as above: the bulb probably speaks a different protocol. Run **Diagnose**. |
 | `Pairing failed: … already paired` | Put the bulb in pairing mode (off/on 4×) and pair again straight away. |
-| `paired with another phone or bridge (code 10)` | The bulb was reset or re-added in the Lepro app. Pair again. |
+| `the bulb answered but ignored commands` | Put the bulb in pairing mode (off/on 4×) and pair again straight away. If it still fails, send the log. |
 | Warm and cool are swapped | Set `CT_INVERT 1`. |
 | Reacts slowly | The first command after an idle disconnect has to reconnect first. Set `BULB_KEEP_CONNECTED 1` to stay connected (the Lepro app then can't connect). You can also try `LEPRO_SEND_DELAY_MS 150`. |
 | `MQTT: connect failed (state -2)` | Network or TLS problem: check `MQTT_HOST`, port 8883 and `MQTT_TLS 1`, and that the broker isn't paused. If a `TLS error` line mentions the certificate, set `MQTT_CA_CERT` to the broker's CA. |
@@ -285,9 +285,11 @@ All of this comes from lepro-local's reverse engineering.
 - Encryption: AES-128-CBC. The key comes from the last three bytes of the bulb's
   MAC. Each connection mixes a random number into the key, sent to the bulb in an
   encrypted "hello".
-- Every connection sends an encrypted pairing request (`requestBond`), like the
-  app. In pairing mode the bulb accepts it (result 0); a bulb set up with
-  another phone answers 10. There are no per-bulb
+- Every connection starts like the app's: after the hello, the encrypted
+  pairing message is sent on the command channel (0x1102) as a check-in, then
+  commands follow. The real pairing request (`requestBond`, 0x1002) is only
+  accepted in pairing mode (result 0, then the bulb asks for Wi-Fi details);
+  otherwise the bulb answers 10. There are no per-bulb
   keys. The "tokens" lepro-local stores are messages recorded from one app
   session (the pairing request and state queries), encrypted with that session's
   key.

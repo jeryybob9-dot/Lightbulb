@@ -43,7 +43,7 @@ void MqttLink::begin() {
   client_.setClient(plain_);
 #endif
   client_.setServer(MQTT_HOST, MQTT_PORT);
-  client_.setBufferSize(8192);
+  client_.setBufferSize(6144);  // internal RAM is tight while Bluetooth is busy
   client_.setKeepAlive(30);
   client_.setSocketTimeout(10);
   client_.setCallback([this](char* t, uint8_t* p, unsigned int n) { onMessage(t, p, n); });
@@ -187,7 +187,7 @@ void MqttLink::loop() {
   if (api::logRequested) {
     api::logRequested = false;
     String log = logDump();
-    if (log.length() > 7000) log = log.substring(log.length() - 7000);
+    if (log.length() > 5500) log = log.substring(log.length() - 5500);
     publish("/log", log, false);
   }
 }

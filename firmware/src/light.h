@@ -100,6 +100,8 @@ class LightController {
   void syncState();
   void maintainLink();
   bool ensureSession(String& err);
+  // Checks in (optional), then reads the state or sends a test command.
+  bool tryControl(bool checkIn);
   void closeSession();
   void readBulbState();
   std::string buildDp(const LightState& s);
