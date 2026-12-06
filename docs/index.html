@@ -339,8 +339,14 @@ class LocalTransport {
   async api(path, body) {
     const opt = body === undefined ? { cache: "no-store" } :
       { method: "POST", body: JSON.stringify(body), headers: { "Content-Type": "application/json" } };
-    const r = await fetch(path, opt);
-    const text = await r.text();
+    // A request the bridge never answers must not freeze the page.
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), body === undefined ? 8000 : 15000);
+    opt.signal = ctl.signal;
+    let r, text;
+    try { r = await fetch(path, opt); text = await r.text(); }
+    catch (e) { throw new Error(e.name === "AbortError" ? "the bridge did not answer in time" : e.message); }
+    finally { clearTimeout(timer); }
     let data = null;
     try { data = JSON.parse(text); } catch (e) { data = text; }
     if (!r.ok) throw new Error((data && data.error) || r.statusText);
@@ -497,6 +503,10 @@ function renderSchedules() {
 
 function renderInfo() {
   const i = app.info; if (!i) return;
+  if (app.lastUptime !== undefined && i.uptime + 5 < app.lastUptime) {
+    toast("The bridge restarted" + (i.restart_reason ? " (" + i.restart_reason + ")" : ""), !!i.restart_unexpected);
+  }
+  app.lastUptime = i.uptime;
   if (i.ct_min && i.ct_max) {
     app.ctMin = i.ct_min; app.ctMax = i.ct_max;
     for (const id of ["#ct", "#sCt"]) { $(id).min = i.ct_min; $(id).max = i.ct_max; }
@@ -508,7 +518,8 @@ function renderInfo() {
     ["Wi-Fi", (i.wifi.ssid || "—") + (i.wifi.band ? " · " + i.wifi.band : "") + (i.wifi.rssi ? " · " + i.wifi.rssi + " dBm" : "") + (i.wifi.ip ? " · " + i.wifi.ip : "")],
     ["Remote", i.mqtt_enabled ? (i.mqtt ? "connected · " + i.base_topic : "not connected") : "off (local only)"],
     ["Clock", i.time ? i.time : "not set yet"],
-    ["Firmware", i.version + " · up " + fmtUptime(i.uptime)],
+    ["Firmware", i.version + " · up " + fmtUptime(i.uptime) + (i.restart_reason ? " · last restart: " + i.restart_reason : "")],
+    ["Memory", i.heap ? Math.round(i.heap / 1024) + " KB free (lowest " + Math.round((i.heap_min || 0) / 1024) + " KB)" : "—"],
   ];
   const kv = $("#kv"); kv.innerHTML = "";
   for (const [k, v] of rows) { kv.append(el("div", {}, k), el("div", {}, v)); }

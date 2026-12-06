@@ -3,7 +3,9 @@
 
 #include <Arduino.h>
 
-void logInit();
+// keepOld: keep the lines from before a restart (not after power-on).
+// Returns true if old lines were kept.
+bool logInit(bool keepOld);
 void logPrintf(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
 void logLine(const char* msg);
 // All buffered lines, oldest first, separated by '\n'.

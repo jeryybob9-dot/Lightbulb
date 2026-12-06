@@ -266,6 +266,12 @@ all month uses about 45,000, so a bridge and a phone stay well inside it.
    - If warm and cool are swapped: set `#define CT_INVERT 1` in
      `bridge_config.h` and upload again (Part 6). Pairing is kept.
 
+**If `http://lepro-bridge.local` stops loading now and then:** use the
+bridge's IP address instead, e.g. `http://192.168.1.40` (it is shown under
+**Bulb & bridge → Wi-Fi**). The `.local` name relies on a lookup that phones and
+routers don't always answer reliably. Under **Firmware** the page also shows how
+long the bridge has been running and why it last restarted.
+
 ---
 
 ## Part 9: Put the app online (control from anywhere)

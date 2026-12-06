@@ -5,6 +5,7 @@
 #include <time.h>
 
 #include "app_config.h"
+#include "diag.h"
 #include "light.h"
 #include "mqtt_link.h"
 #include "scheduler.h"
@@ -203,6 +204,10 @@ String infoJson() {
   doc["next"] = scheduler.nextEventText();
   doc["uptime"] = millis() / 1000;
   doc["heap"] = ESP.getFreeHeap();
+  doc["heap_min"] = ESP.getMinFreeHeap();
+  doc["heap_block"] = ESP.getMaxAllocHeap();
+  doc["restart_reason"] = diagResetReason();
+  doc["restart_unexpected"] = diagUnexpectedReset();
   JsonArray scan = doc["scan"].to<JsonArray>();
   std::vector<ScanEntry> found = light.scanResults();
   for (size_t i = 0; i < found.size() && i < 15; i++) {

@@ -10,6 +10,7 @@
 #include "api.h"
 #include "app_config.h"
 #include "light.h"
+#include "diag.h"
 #include "log.h"
 #include "mqtt_link.h"
 #include "scheduler.h"
@@ -202,8 +203,9 @@ static void pollSerial() {
 void setup() {
   Serial.begin(115200);
   delay(300);
-  logInit();
-  LOG("Lepro bridge %s starting (type help for commands)", FW_VERSION);
+  diagBegin();
+  LOG("Lepro bridge %s starting (type help for commands), last restart: %s", FW_VERSION,
+      diagResetReason());
 
   WiFi.setHostname(DEVICE_NAME);  // must be set before the Wi-Fi starts
   WiFi.mode(WIFI_STA);
@@ -231,12 +233,21 @@ void setup() {
 }
 
 void loop() {
+  uint32_t t = millis();
   maintainWifi();
+  diagStep("Wi-Fi", t);
   if (gNetworkStarted) ArduinoOTA.handle();
+  t = millis();
   webLoop();
+  diagStep("web request", t);
+  t = millis();
   mqttLink.loop();
+  diagStep("MQTT", t);
+  t = millis();
   scheduler.loop();
+  diagStep("schedules", t);
   pollSerial();
+  diagCheckStacks(light.taskHandle());
   if (api::rebootRequested) {
     LOG("rebooting");
     delay(500);

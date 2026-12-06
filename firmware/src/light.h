@@ -60,6 +60,7 @@ struct LightStatus {
 
 class LightController {
  public:
+  TaskHandle_t taskHandle() const { return task_; }
   void begin();
 
   // Thread-safe, non-blocking.

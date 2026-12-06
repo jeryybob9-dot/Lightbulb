@@ -4,19 +4,43 @@
 #include <freertos/semphr.h>
 #include <stdarg.h>
 #include <time.h>
+#include <string.h>
+#include <esp_attr.h>
 
 namespace {
 const int kLines = 64;
 const int kLineLen = 128;
-char gLines[kLines][kLineLen];
-int gHead = 0;        // next slot to write
-int gCount = 0;       // lines stored
-uint32_t gTotal = 0;  // lines ever written
+const uint32_t kMagic = 0x4c4f4731;  // "LOG1"
+
+// Kept in RAM that is not cleared on a restart, so the lines written before a
+// crash or watchdog reset can still be read afterwards.
+struct Ring {
+  uint32_t magic;
+  int head;        // next slot to write
+  int count;       // lines stored
+  uint32_t total;  // lines ever written
+  char lines[kLines][kLineLen];
+};
+__NOINIT_ATTR Ring gRing;
 SemaphoreHandle_t gMutex = nullptr;
+
+#define gLines gRing.lines
+#define gHead gRing.head
+#define gCount gRing.count
+#define gTotal gRing.total
 }  // namespace
 
-void logInit() {
+bool logInit(bool keepOld) {
+  bool kept = keepOld && gRing.magic == kMagic && gHead >= 0 && gHead < kLines && gCount >= 0 &&
+              gCount <= kLines;
+  if (!kept) {
+    memset(&gRing, 0, sizeof(gRing));
+    gRing.magic = kMagic;
+  } else {
+    for (int i = 0; i < kLines; i++) gLines[i][kLineLen - 1] = 0;
+  }
   if (!gMutex) gMutex = xSemaphoreCreateMutex();
+  return kept;
 }
 
 void logLine(const char* msg) {
